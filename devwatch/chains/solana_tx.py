@@ -1,4 +1,5 @@
-"""Solana : lecture des transactions (fonctions pures) et client RPC Helius."""
+"""Solana : lecture des transactions (fonctions pures, testées sur de vraies transactions)
+et client RPC (Helius, ou RPC public en secours)."""
 from __future__ import annotations
 
 import asyncio
@@ -13,6 +14,9 @@ import httpx
 log = logging.getLogger(__name__)
 
 LAMPORTS_PER_SOL = 1_000_000_000
+# Version maximale de transaction acceptée. Solana utilise la version 1 depuis 2026 :
+# avec 0, l'API refuse ces transactions (erreur -32015) et le bot les raterait.
+MAX_TX_VERSION = 1
 SYSTEM_PROGRAM = "11111111111111111111111111111111"
 # Programmes "neutres" qui accompagnent un simple envoi de SOL depuis un wallet
 BENIGN_TOP_LEVEL = {
@@ -22,11 +26,6 @@ BENIGN_TOP_LEVEL = {
     "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
 }
 _INVOKE_RE = re.compile(r"^Program (\w+) invoke \[(\d+)\]$")
-_WALLET_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
-
-
-def is_valid_address(s: str) -> bool:
-    return bool(_WALLET_RE.match(s or ""))
 
 
 # ---------------------------------------------------------------------------
@@ -54,10 +53,18 @@ def classify_logs(logs: list[str] | None) -> set[str]:
 # Lecture d'une transaction au format jsonParsed
 # ---------------------------------------------------------------------------
 def _instructions(tx: dict) -> list[dict]:
+    """Instructions dans l'ordre d'exécution (chaque instruction suivie de ses instructions internes)."""
     msg = (tx.get("transaction") or {}).get("message") or {}
-    out = list(msg.get("instructions") or [])
+    outer = list(msg.get("instructions") or [])
+    inner_by_index: dict[int, list] = {}
     for inner in ((tx.get("meta") or {}).get("innerInstructions") or []):
-        out.extend(inner.get("instructions") or [])
+        inner_by_index[inner.get("index", -1)] = inner.get("instructions") or []
+    out: list[dict] = []
+    for i, ix in enumerate(outer):
+        out.append(ix)
+        out.extend(inner_by_index.pop(i, []))
+    for rest in inner_by_index.values():
+        out.extend(rest)
     return out
 
 
@@ -79,9 +86,9 @@ def tx_failed(tx: dict) -> bool:
     return bool((tx.get("meta") or {}).get("err"))
 
 
-def extract_sol_transfers(tx: dict, source: str) -> dict[str, int]:
-    """Lamports envoyés par `source` à chaque destinataire (instructions + instructions internes)."""
-    out: dict[str, int] = defaultdict(int)
+def sol_transfers(tx: dict) -> list[tuple[str, str, int]]:
+    """Tous les envois de SOL (source, destination, lamports), dans l'ordre."""
+    out = []
     for ix in _instructions(tx):
         if ix.get("program") != "system":
             continue
@@ -89,9 +96,38 @@ def extract_sol_transfers(tx: dict, source: str) -> dict[str, int]:
         if not isinstance(parsed, dict) or parsed.get("type") not in ("transfer", "transferWithSeed"):
             continue
         info = parsed.get("info") or {}
-        if info.get("source") == source and info.get("destination"):
-            out[info["destination"]] += int(info.get("lamports") or 0)
+        if info.get("source") and info.get("destination"):
+            out.append((info["source"], info["destination"], int(info.get("lamports") or 0)))
+    return out
+
+
+def extract_sol_transfers(tx: dict, source: str) -> dict[str, int]:
+    """Lamports envoyés directement par `source` à chaque destinataire."""
+    out: dict[str, int] = defaultdict(int)
+    for src, dst, lamports in sol_transfers(tx):
+        if src == source:
+            out[dst] += lamports
     return dict(out)
+
+
+def extract_sol_flows(tx: dict, source: str) -> dict[str, int]:
+    """Destinataires FINAUX du SOL parti de `source`, en suivant les wallets qui ne font que
+    transiter dans la même transaction.
+
+    Exemple réel : A -> B -> C dans une seule transaction (B est un intermédiaire signataire,
+    son solde retombe à 0). On retourne {C: montant}, pas {B: …}.
+    """
+    reached = {source}
+    received: dict[str, int] = defaultdict(int)
+    forwarders: set[str] = set()
+    for src, dst, lamports in sol_transfers(tx):
+        if src in reached:
+            if src != source:
+                forwarders.add(src)
+            if dst != source:
+                received[dst] += lamports
+                reached.add(dst)
+    return {d: l for d, l in received.items() if d not in forwarders}
 
 
 def extract_new_mints(tx: dict) -> list[str]:
@@ -109,27 +145,40 @@ def extract_new_mints(tx: dict) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Client RPC Helius
+# Client RPC
 # ---------------------------------------------------------------------------
 class CreditBudgetExceeded(Exception):
     pass
 
 
-class HeliusRPC:
-    # Coût approximatif en crédits Helius
-    COSTS = {"getAsset": 10}
+class SolanaRPC:
+    # Coût approximatif en crédits Helius (prudent)
+    COSTS = {"getAsset": 10, "getTokenAccountsByOwner": 10}
 
-    def __init__(self, api_key: str, http: httpx.AsyncClient, max_rps: float = 8,
-                 on_credits: Callable[[int], int] | None = None, max_credits_per_day: int | None = None):
-        self.url = f"https://mainnet.helius-rpc.com/?api-key={api_key}"
-        self.ws_url = f"wss://mainnet.helius-rpc.com/?api-key={api_key}"
+    def __init__(self, url: str, ws_url: str, http: httpx.AsyncClient, max_rps: float = 8,
+                 on_credits: Callable[[int], int] | None = None, max_credits_per_day: int | None = None,
+                 supports_das: bool = True):
+        self.url = url
+        self.ws_url = ws_url
         self.http = http
         self.min_interval = 1.0 / max_rps
         self._lock = asyncio.Lock()
         self._last = 0.0
         self.on_credits = on_credits
         self.max_credits_per_day = max_credits_per_day
+        self.supports_das = supports_das
         self._id = 0
+
+    @classmethod
+    def helius(cls, api_key: str, http, **kw) -> "SolanaRPC":
+        return cls(f"https://mainnet.helius-rpc.com/?api-key={api_key}",
+                   f"wss://mainnet.helius-rpc.com/?api-key={api_key}", http, **kw)
+
+    @classmethod
+    def public(cls, http) -> "SolanaRPC":
+        """RPC public de Solana : gratuit et sans clé, mais lent et limité. Pour essayer seulement."""
+        return cls("https://api.mainnet-beta.solana.com", "wss://api.mainnet-beta.solana.com",
+                   http, max_rps=3, supports_das=False)
 
     async def _throttle(self):
         async with self._lock:
@@ -161,7 +210,7 @@ class HeliusRPC:
             except (httpx.HTTPError, RuntimeError) as e:
                 if attempt == retries:
                     raise
-                log.warning("Helius %s : %s (nouvel essai dans %.0fs)", method, e, delay)
+                log.warning("RPC Solana %s : %s (nouvel essai dans %.0fs)", method, e, delay)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30)
 
@@ -171,7 +220,7 @@ class HeliusRPC:
         while True:
             tx = await self.call("getTransaction", [signature, {
                 "encoding": "jsonParsed", "commitment": "confirmed",
-                "maxSupportedTransactionVersion": 0}])
+                "maxSupportedTransactionVersion": MAX_TX_VERSION}])
             if tx or time.monotonic() > deadline:
                 return tx
             await asyncio.sleep(1)
@@ -183,4 +232,16 @@ class HeliusRPC:
         return await self.call("getSignaturesForAddress", [address, opts]) or []
 
     async def get_asset(self, mint: str) -> dict | None:
+        if not self.supports_das:
+            return None
         return await self.call("getAsset", {"id": mint})
+
+    async def get_token_balance(self, owner: str, mint: str) -> float:
+        res = await self.call("getTokenAccountsByOwner",
+                              [owner, {"mint": mint}, {"encoding": "jsonParsed", "commitment": "confirmed"}])
+        total = 0.0
+        for acc in (res or {}).get("value") or []:
+            info = (((acc.get("account") or {}).get("data") or {}).get("parsed") or {}).get("info") or {}
+            amount = (info.get("tokenAmount") or {}).get("uiAmount")
+            total += float(amount or 0)
+        return total

@@ -21,6 +21,15 @@ maximum). Quand il crée un token, l'alerte part tout de suite, avec la mention
 
 Il n'y a **aucune analyse du token** (pas de filtre, pas d'IA) : seulement les devs.
 
+**Après l'alerte**, le token est suivi pendant 7 jours. Tu reçois un message si :
+- sa mcap fait ×2, ×5 ou ×10 depuis l'alerte (📈) ;
+- il chute de 80 % depuis son plus haut, ce qui signale un rug probable (📉) ;
+- le dev vend 50 %, puis 95 % de ses tokens (🔻).
+
+**Chaînes** : Solana pour l'instant. Le programme est déjà organisé pour accueillir
+Ethereum, Robinhood Chain et Elysium. Tu peux déjà ajouter un dev avec une adresse
+`0x…` : il sera surveillé dès que ces chaînes seront activées.
+
 ## Ce que ça coûte
 
 **Rien**. Seules des offres gratuites sont utilisées :
@@ -30,6 +39,7 @@ Il n'y a **aucune analyse du token** (pas de filtre, pas d'IA) : seulement les d
 | PumpPortal | Voir chaque création pump.fun en temps réel | Gratuit, une seule connexion |
 | Helius | Surveiller les wallets des devs, lire leurs transactions | 1 million de crédits/mois (le programme s'arrête de lui-même à 25 000/jour) |
 | GeckoTerminal | Calculer l'ATH des anciens tokens d'un dev | ~30 requêtes/min |
+| DexScreener | Suivre la mcap des tokens alertés | gratuit |
 | CoinGecko / DexScreener | Prix du SOL (pour la mcap en $) | gratuit |
 | Telegram | Recevoir les alertes | gratuit |
 
@@ -49,8 +59,10 @@ Il n'y a **aucune analyse du token** (pas de filtre, pas d'IA) : seulement les d
 - **Plateformes** : toutes les créations faites par un wallet surveillé sont
   vues via Helius (pump.fun, letsbonk, autres). PumpPortal n'apporte que plus de
   détails sur les créations pump.fun (achat du dev, mcap de départ).
-- **Sans clé Helius**, seuls les wallets déjà dans la liste sont reconnus, et
-  rien n'est détecté pour les nouveaux wallets.
+- **Sans clé Helius**, le bot utilise le RPC public de Solana. Il est gratuit et ne
+  demande pas de clé, mais il est lent et limité, et des événements peuvent être
+  manqués. C'est pratique pour essayer, mais une clé Helius gratuite est fortement
+  conseillée.
 
 ---
 
@@ -146,6 +158,9 @@ Soit directement depuis Telegram, une fois le bot lancé :
 
 ### 8. Calculer l'historique des devs (tokens passés + ATH)
 
+Le plus simple : depuis Telegram, une fois le bot lancé, envoie `/stats <wallet>`.
+Le résultat arrive quand le calcul est fini. Sinon, depuis le terminal :
+
 ```bash
 .venv/bin/python -m devwatch stats
 ```
@@ -177,22 +192,25 @@ Pour arrêter : `Ctrl + C`.
 | `/adddev <wallet> [nom]` | suivre un dev |
 | `/addperso <wallet> <nom>` | suivre une personnalité connue |
 | `/deldev <wallet>` | ne plus suivre (et oublier ses wallets reliés) |
+| `/stats <wallet>` | calculer l'historique d'un dev suivi (tokens créés + ATH) |
 | `/devs` | liste des devs suivis, avec leurs stats |
+| `/suivi` | tokens alertés en cours de suivi, avec leur multiple actuel |
 | `/liens` | derniers wallets neufs financés par des devs suivis |
-| `/status` | état : wallets surveillés, alertes, crédits Helius du jour |
+| `/status` | état : wallets surveillés, transactions reçues, alertes, crédits Helius du jour |
 | `/pause`, `/resume` | couper / remettre les alertes (la surveillance continue) |
 
 ### Réglages (`config.yaml`)
 
 Les principaux réglages :
 
-- `min_sol` : montant minimum envoyé par un dev pour qu'on suive le wallet
-  destinataire (0,3 SOL par défaut) ;
-- `fresh_max_signatures` : nombre maximum de transactions pour qu'un wallet
+- `chains.solana.min_funding` : montant minimum envoyé par un dev pour qu'on suive
+  le wallet destinataire (0,3 SOL par défaut) ;
+- `fresh_max_transactions` : nombre maximum de transactions pour qu'un wallet
   soit considéré comme neuf ;
 - `max_hops` : nombre de sauts suivis ;
 - `link_ttl_days` : durée de surveillance d'un wallet relié ;
-- `ignore_destinations` : adresses à ne jamais relier, si tu vois des faux liens.
+- `ignore_destinations` : adresses à ne jamais relier, si tu vois des faux liens ;
+- `followup` : paliers du suivi après alerte (multiples, chute, ventes du dev).
 
 ---
 
@@ -232,8 +250,11 @@ Laisse-le ouvert et branché, ou branché à un écran externe.
 .venv/bin/python -m pytest
 ```
 
-Ces tests vérifient, avec des données simulées : la détection d'un financement
+Ces tests utilisent des données simulées et aussi de **vraies transactions Solana**
+(une création pump.fun, un financement direct, un financement qui passe par un
+wallet intermédiaire, une transaction au nouveau format « version 1 »). Ils vérifient : la détection d'un financement
 vers un wallet neuf, le refus des vieux wallets et des petits montants, la
 limite de sauts, l'alerte sur création (avec « nouveau wallet probable »), une
 seule alerte par token même s'il est vu deux fois, le refus des autres chats
-Telegram, le dry-run, la pause et le plafond de crédits Helius.
+Telegram, le dry-run, la pause, le plafond de crédits Helius, le suivi après alerte
+et le fonctionnement avec une autre chaîne que Solana.

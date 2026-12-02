@@ -11,17 +11,18 @@ from logging.handlers import RotatingFileHandler
 
 import httpx
 
-from .app import DevWatch
+from .chains.solana import SolanaAdapter
+from .chains.solana_tx import SolanaRPC
 from .config import Settings, load_settings
+from .core import DevWatch
 from .db import Database, Identity
+from .followup import FollowUp
 from .formatting import TokenInfo, format_creation_alert
-from .market import GeckoTerminal, SolPrice
-from .solana import HeliusRPC
-from .stats import update_dev_history
-from .streams import HeliusLogsWatcher, run_pumpportal
+from .market import DexScreener, GeckoTerminal, SolPrice
 from .telegram import Telegram
 
 log = logging.getLogger("devwatch")
+HEADERS = {"User-Agent": "devwatch/1.0"}
 
 
 def setup_logging(s: Settings):
@@ -39,40 +40,42 @@ def setup_logging(s: Settings):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
-def make_rpc(s: Settings, db: Database, http: httpx.AsyncClient) -> HeliusRPC | None:
-    if not s.helius_api_key:
-        return None
-    return HeliusRPC(s.helius_api_key, http, s.helius.max_rps, on_credits=db.add_credits,
-                     max_credits_per_day=s.helius.max_credits_per_day)
+def build_adapters(s: Settings, db: Database, http: httpx.AsyncClient) -> list:
+    adapters = []
+    sol = s.chains.solana
+    if sol.enabled:
+        if s.helius_api_key:
+            rpc = SolanaRPC.helius(s.helius_api_key, http, max_rps=sol.max_rps,
+                                   on_credits=db.add_credits, max_credits_per_day=sol.max_credits_per_day)
+        else:
+            log.warning("Pas de HELIUS_API_KEY : utilisation du RPC public de Solana (gratuit mais lent "
+                        "et limité, des événements peuvent être manqués). Ajoute une clé Helius gratuite.")
+            rpc = SolanaRPC.public(http)
+        adapters.append(SolanaAdapter(rpc, sol.min_funding, sol.pumpportal,
+                                      sol.max_subscriptions_per_connection, sol.max_connections))
+    return adapters
 
 
 async def cmd_run(s: Settings):
     db = Database(s.db_path)
-    async with httpx.AsyncClient(headers={"User-Agent": "devwatch/1.0"}) as http:
+    async with httpx.AsyncClient(headers=HEADERS) as http:
         tg = Telegram(s.telegram_bot_token, s.telegram_chat_id, http, s.dry_run)
-        rpc = make_rpc(s, db, http)
-        app = DevWatch(s, db, tg, http, rpc=rpc, sol_price=SolPrice(http), gecko=GeckoTerminal(http))
+        app = DevWatch(s, db, tg, http, adapters=build_adapters(s, db, http),
+                       sol_price=SolPrice(http), gecko=GeckoTerminal(http))
         n = app.import_devs_file()
         log.info("devs.yaml : %d devs importés ; %d devs en base", n, db.count("devs"))
-        if rpc is None:
-            log.warning("Pas de HELIUS_API_KEY : seuls les wallets déjà en base sont reconnus "
-                        "(via PumpPortal). La détection des nouveaux wallets est DÉSACTIVÉE.")
-        else:
-            app.watcher = HeliusLogsWatcher(rpc.ws_url, app.on_wallet_logs,
-                                            s.helius.max_subscriptions_per_connection,
-                                            s.helius.max_connections)
-        await app.sync_watcher()
-        if app.watcher:
-            app.watcher.start()
-        log.info("Surveillance de %d wallets (dry_run=%s)", len(app.watched), s.dry_run)
+        await app.sync_watchers()
+        for a in app.adapters.values():
+            await a.start()
+        log.info("Surveillance de %d wallets sur %s (dry_run=%s)", len(app.watched),
+                 ", ".join(a.label for a in app.adapters.values()) or "aucune chaîne", s.dry_run)
         if not app.watched:
             log.warning("Aucun dev suivi : ajoute des wallets dans devs.yaml ou via /adddev")
 
         tasks = [asyncio.create_task(app.housekeeping()),
                  asyncio.create_task(app.ath_refresher()),
                  asyncio.create_task(tg.poll_commands(app.handle_command))]
-        if s.pumpportal.enabled:
-            tasks.append(asyncio.create_task(run_pumpportal(app.on_pumpportal_create)))
+        tasks += FollowUp(app, DexScreener(http), s.followup).start()
         await tg.send(f"✅ devwatch démarré — {len(app.watched)} wallets surveillés.", force=True)
 
         stop = asyncio.Event()
@@ -86,27 +89,24 @@ async def cmd_run(s: Settings):
         log.info("Arrêt…")
         for t in tasks:
             t.cancel()
-        if app.watcher:
-            await app.watcher.stop()
+        for a in app.adapters.values():
+            await a.stop()
     db.close()
 
 
 async def cmd_stats(s: Settings, wallet: str | None):
     db = Database(s.db_path)
-    async with httpx.AsyncClient(headers={"User-Agent": "devwatch/1.0"}) as http:
-        rpc = make_rpc(s, db, http)
-        if rpc is None:
-            print("Il faut HELIUS_API_KEY dans .env pour calculer l'historique.")
-            return
-        app = DevWatch(s, db, None, http)
+    async with httpx.AsyncClient(headers=HEADERS) as http:
+        if not s.helius_api_key:
+            print("⚠️ Pas de HELIUS_API_KEY : le RPC public sera utilisé (lent).")
+        app = DevWatch(s, db, None, http, adapters=build_adapters(s, db, http), gecko=GeckoTerminal(http))
         app.import_devs_file()
         wallets = [wallet] if wallet else [d["wallet"] for d in db.list_devs()]
-        gecko = GeckoTerminal(http)
         for w in wallets:
             if db.get_dev(w) is None:
                 db.upsert_dev(w, source="stats")
-            await update_dev_history(db, rpc, gecko, w, s.stats.max_transactions_per_dev,
-                                     s.stats.max_tokens_per_dev, s.stats.big_ath_usd)
+            res = await app.run_stats(w)
+            print(f"{w} : {res}")
         print(f"Terminé. Crédits Helius utilisés aujourd'hui : {db.credits_today()}")
     db.close()
 
@@ -118,18 +118,20 @@ async def cmd_test_alert(s: Settings):
         if not tg.configured:
             print("TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID manquent dans .env")
             return
+        dev_w = "DevWa11et1111111111111111111111111111111111"
         db = Database(":memory:")
-        db.upsert_dev("DevWa11et1111111111111111111111111111111111", "Dev Exemple", "dev",
-                      "Ceci est un TEST")
-        db.update_dev_stats("DevWa11et1111111111111111111111111111111111", 12, 3, 850_000, 4_200_000)
-        ident = Identity("NewWa11et111111111111111111111111111111111", "DevWa11et1111111111111111111111111111111111",
-                         1, "DevWa11et1111111111111111111111111111111111", 2.5, time.time() - 720)
-        info = TokenInfo(mint="TESTmint11111111111111111111111111111111pump", creator=ident.wallet,
-                         name="Token Test", symbol="TEST", platform="pump.fun",
-                         description="Message de test envoyé par devwatch.", dev_buy_sol=1.5,
-                         dev_buy_pct=4.2, mcap_sol=30, mcap_usd=6000)
-        text = "🧪 <b>TEST</b>\n" + format_creation_alert(info, ident, db.get_dev(ident.root_dev), [],
-                                                         s.stats.big_ath_usd, 5)
+        db.upsert_dev(dev_w, "Dev Exemple", "dev", "Ceci est un TEST")
+        db.update_dev_stats(dev_w, 12, 3, 850_000, 4_200_000)
+        ident = Identity("solana", "NewWa11et111111111111111111111111111111111", dev_w, 1, dev_w, 2.5,
+                         time.time() - 720)
+        info = TokenInfo(chain="solana", token="TESTmint11111111111111111111111111111111pump",
+                         creator=ident.wallet, name="Token Test", symbol="TEST", platform="pump.fun",
+                         description="Message de test envoyé par devwatch.", native="SOL",
+                         dev_buy_native=1.5, dev_buy_pct=4.2, mcap_native=30, mcap_usd=6000)
+        sol = SolanaAdapter.__new__(SolanaAdapter)  # juste pour les liens
+        text = "🧪 <b>TEST</b>\n" + format_creation_alert(info, ident, db.get_dev(dev_w), [],
+                                                         s.stats.big_ath_usd, 5, "Solana",
+                                                         SolanaAdapter.token_links(sol, info.token))
         ok = await tg.send(text, force=True)
         print("Message envoyé ✅" if ok else "Échec de l'envoi ❌ (voir le message d'erreur ci-dessus)")
 

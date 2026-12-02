@@ -1,0 +1,319 @@
+"""Cœur du programme, indépendant des chaînes : relie les adaptateurs, la base et Telegram."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from pathlib import Path
+
+import yaml
+
+from .config import Settings
+from .db import CATEGORIES, Database, Identity, address_family, normalize_address
+from .formatting import (TokenInfo, esc, format_creation_alert, format_new_link, money, num,
+                         short, token_title)
+from .market import extract_links, fetch_metadata
+from .stats import refresh_recent_aths, update_dev_history
+
+log = logging.getLogger(__name__)
+
+
+class DevWatch:
+    def __init__(self, settings: Settings, db: Database, telegram, http, adapters: list | None = None,
+                 sol_price=None, gecko=None):
+        self.s = settings
+        self.db = db
+        self.tg = telegram
+        self.http = http
+        self.adapters = {a.name: a for a in (adapters or [])}
+        for a in self.adapters.values():
+            a.bind(self)
+        self.sol_price = sol_price   # TODO multi-chaînes : un prix par monnaie native
+        self.gecko = gecko
+        self.watched: dict[tuple[str, str], Identity] = {}
+        self._budget_warned: dict[str, str] = {}
+        self._tasks: set[asyncio.Task] = set()
+        self._stats_running: set[str] = set()
+        self.started_at = time.time()
+
+    # ------------------------------------------------------------------ état
+    @property
+    def chain_families(self) -> dict[str, str]:
+        return {name: a.family for name, a in self.adapters.items()}
+
+    def refresh_watched(self):
+        self.watched = self.db.watched(self.chain_families)
+
+    def identity(self, chain: str, wallet: str | None) -> Identity | None:
+        if not wallet:
+            return None
+        return self.watched.get((chain, normalize_address(wallet)))
+
+    def adapters_for(self, wallet: str) -> list:
+        fam = address_family(wallet)
+        return [a for a in self.adapters.values() if a.family == fam]
+
+    def spawn(self, coro):
+        t = asyncio.create_task(coro)
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+        return t
+
+    async def sync_watchers(self):
+        """Aligne les abonnements de chaque chaîne sur la liste des wallets surveillés."""
+        self.refresh_watched()
+        for name, adapter in self.adapters.items():
+            wanted = sorted((i for (c, _), i in self.watched.items() if c == name), key=lambda i: i.hops)
+            wanted_set = {i.wallet for i in wanted}
+            for w in set(adapter.watching) - wanted_set:
+                await adapter.unwatch(w)
+            for ident in wanted:  # les devs d'abord, puis les liens les plus proches
+                await adapter.watch(ident.wallet)
+
+    def import_devs_file(self) -> int:
+        path = Path(self.s.base_dir) / self.s.devs_file
+        if not path.exists():
+            return 0
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        n = 0
+        for d in data.get("devs") or []:
+            wallet = str(d.get("wallet", "")).strip()
+            if address_family(wallet) is None:
+                log.error("devs.yaml : adresse invalide ignorée : %r", wallet)
+                continue
+            self.db.upsert_dev(wallet, str(d.get("nom") or ""), str(d.get("categorie") or "dev"),
+                               str(d.get("notes") or ""), source="fichier")
+            n += 1
+        return n
+
+    # ------------------------------------------------------------ événements des chaînes
+    async def on_creation(self, ident: Identity, info: TokenInfo, uri: str = ""):
+        """Un wallet surveillé vient de créer un token."""
+        if not self.db.claim_alert(info.chain, info.token, info.creator, ident.root_dev, info.source):
+            return  # déjà alerté (un autre flux a été plus rapide)
+        adapter = self.adapters.get(info.chain)
+        timeout = self.s.alert.metadata_timeout_s
+        meta_task = asyncio.create_task(fetch_metadata(self.http, uri, timeout)) if uri else None
+        if self.sol_price is not None and info.mcap_native is not None and info.native == "SOL":
+            try:
+                price = await asyncio.wait_for(self.sol_price.get(), timeout)
+            except asyncio.TimeoutError:
+                price = None
+            if price:
+                info.mcap_usd = info.mcap_native * price
+        if meta_task:
+            meta = await meta_task
+            info.description = str(meta.get("description") or "")
+            info.links = extract_links(meta)
+            info.name = info.name or str(meta.get("name") or "")
+            info.symbol = info.symbol or str(meta.get("symbol") or "")
+
+        dev = self.db.get_dev(ident.root_dev)
+        self.db.upsert_dev_token(info.chain, ident.root_dev, info.token, info.name, info.symbol, time.time())
+        past = self.db.dev_tokens(ident.root_dev)
+        text = format_creation_alert(
+            info, ident, dev, past, self.s.stats.big_ath_usd, self.s.alert.top_past_tokens,
+            adapter.label if adapter else info.chain, adapter.token_links(info.token) if adapter else [])
+        self.db.finish_alert(info.chain, info.token, info.name, info.symbol, text, info.mcap_usd,
+                             self.s.followup.track_days)
+        log.info("ALERTE [%s] : %s (%s) créé par %s (dev %s, %d saut(s))",
+                 info.chain, info.name, info.token, info.creator, ident.root_dev, ident.hops)
+        await self.tg.send(text)
+
+    async def on_funding(self, chain: str, parent_wallet: str, dest: str, amount: float, tx_id: str):
+        """Un wallet surveillé vient d'envoyer `amount` (monnaie native) à `dest`."""
+        adapter = self.adapters[chain]
+        parent = self.identity(chain, parent_wallet)
+        if parent is None:
+            return
+        f = self.s.funding
+        hops = parent.hops + 1
+        dest = normalize_address(dest)
+        why = None
+        if hops > f.max_hops:
+            why = f"trop de sauts ({hops})"
+        elif amount < adapter.min_funding:
+            why = f"montant trop petit ({amount:.4f} {adapter.native})"
+        elif dest in f.ignore_destinations:
+            why = "adresse ignorée"
+        elif self.identity(chain, dest) is not None:
+            why = "déjà surveillé"
+        elif not await adapter.is_fresh(dest, f.fresh_max_transactions):
+            why = "wallet déjà utilisé"   # (ou impossible à vérifier)
+        if why:
+            log.debug("Envoi [%s] %s -> %s (%.4f %s) ignoré : %s",
+                      chain, parent.wallet, dest, amount, adapter.native, why)
+            return
+        if not self.db.add_link(chain, dest, parent.root_dev, parent.wallet, hops, amount, tx_id,
+                                f.link_ttl_days):
+            return
+        log.info("Lien [%s] : %s financé par %s (%.3f %s, dev %s, %d saut(s))",
+                 chain, dest, parent.wallet, amount, adapter.native, parent.root_dev, hops)
+        self.refresh_watched()
+        await adapter.watch(dest)
+        if f.notify_new_link:
+            await self.tg.send(format_new_link(adapter.label, adapter.native, dest, parent,
+                                               self.db.get_dev(parent.root_dev), amount, hops,
+                                               adapter.tx_url(tx_id)))
+
+    async def warn_budget(self, chain: str, why: str):
+        day = time.strftime("%Y-%m-%d")
+        log.warning("[%s] %s", chain, why)
+        if self._budget_warned.get(chain) != day:
+            self._budget_warned[chain] = day
+            await self.tg.send(f"⚠️ {esc(why)}. Les nouveaux wallets ne sont plus repérés sur "
+                               f"{esc(chain)} jusqu'à demain (les devs connus restent surveillés "
+                               "via PumpPortal sur pump.fun).", force=True)
+
+    # ------------------------------------------------------------- tâches de fond
+    async def housekeeping(self):
+        while True:
+            await asyncio.sleep(3600)
+            expired = self.db.purge_expired_links()
+            if expired:
+                log.info("%d wallets reliés expirés, plus surveillés", len(expired))
+                await self.sync_watchers()
+
+    @property
+    def gecko_networks(self) -> dict[str, str]:
+        return {n: a.geckoterminal_id for n, a in self.adapters.items() if a.geckoterminal_id}
+
+    async def ath_refresher(self, first_delay_s: float = 600):
+        """Met à jour l'ATH des tokens récents des devs suivis, à intervalle régulier."""
+        st = self.s.stats
+        if not st.refresh_ath_every_hours or self.gecko is None:
+            return
+        await asyncio.sleep(first_delay_s)
+        while True:
+            try:
+                await refresh_recent_aths(self.db, self.gecko, self.gecko_networks,
+                                          st.refresh_ath_max_age_days, st.big_ath_usd,
+                                          st.refresh_ath_max_tokens)
+            except Exception:  # noqa: BLE001 — ne jamais arrêter le bot pour ça
+                log.exception("Mise à jour des ATH")
+            await asyncio.sleep(st.refresh_ath_every_hours * 3600)
+
+    async def run_stats(self, wallet: str) -> dict:
+        st = self.s.stats
+        return await update_dev_history(self.db, self.adapters_for(wallet), self.gecko, wallet,
+                                        st.max_transactions_per_dev, st.max_tokens_per_dev, st.big_ath_usd)
+
+    async def _stats_and_report(self, wallet: str):
+        try:
+            res = await self.run_stats(wallet)
+            dev = self.db.get_dev(wallet)
+            best = [r for r in self.db.dev_tokens(wallet) if r["ath_usd"]][:5]
+            lines = [f"📊 Historique de <b>{esc((dev['name'] if dev else '') or short(wallet))}</b>",
+                     f"{res['tokens']} tokens trouvés, {res['big']} au-dessus de "
+                     f"{money(self.s.stats.big_ath_usd)} d'ATH",
+                     f"Moyenne des ATH : {money(res['avg_ath'])} | Meilleur : {money(res['max_ath'])}"]
+            if best:
+                lines.append("Meilleurs : " + ", ".join(
+                    f"{esc(r['symbol'] or short(r['token']))} ({money(r['ath_usd'])})" for r in best))
+            await self.tg.reply("\n".join(lines))
+        except Exception as e:  # noqa: BLE001
+            log.exception("Historique de %s", wallet)
+            await self.tg.reply(f"❌ Historique de {esc(short(wallet))} impossible : {esc(e)}")
+        finally:
+            self._stats_running.discard(wallet)
+
+    # ------------------------------------------------------------------ commandes
+    async def handle_command(self, cmd: str, args: list[str]) -> str:
+        if cmd in ("/start", "/aide", "/help"):
+            return HELP
+        if cmd in ("/adddev", "/addperso"):
+            if not args or address_family(args[0]) is None:
+                return f"Usage : {cmd} &lt;wallet&gt; [nom] (adresse Solana ou 0x…)"
+            wallet = normalize_address(args[0])
+            category = "personnalite" if cmd == "/addperso" else "dev"
+            name = " ".join(args[1:])
+            new = self.db.upsert_dev(wallet, name, category, source="telegram")
+            await self.sync_watchers()
+            chains = [a.label for a in self.adapters_for(wallet)]
+            where = (f"surveillé sur {', '.join(chains)}" if chains else
+                     "⚠️ aucune chaîne de ce type n'est encore active : il sera surveillé quand elle le sera")
+            return (f"{'Ajouté' if new else 'Mis à jour'} : <code>{esc(wallet)}</code> "
+                    f"({esc(name) or 'sans nom'}, {CATEGORIES[category]}), {where}.\n"
+                    f"Pour son historique : /stats {esc(wallet)}")
+        if cmd == "/deldev":
+            if not args:
+                return "Usage : /deldev &lt;wallet&gt;"
+            removed = self.db.remove_dev(args[0])
+            await self.sync_watchers()
+            return (f"Supprimé ({len(removed)} wallet(s) plus surveillé(s))." if removed
+                    else "Ce wallet n'est pas dans la liste.")
+        if cmd == "/stats":
+            if not args or address_family(args[0]) is None:
+                return "Usage : /stats &lt;wallet&gt;"
+            wallet = normalize_address(args[0])
+            if self.gecko is None or not self.adapters_for(wallet):
+                return "Historique indisponible pour cette adresse (chaîne non active)."
+            if wallet in self._stats_running:
+                return "Déjà en cours pour ce wallet."
+            if self.db.get_dev(wallet) is None:
+                return "Ajoute d'abord ce wallet avec /adddev ou /addperso."
+            self._stats_running.add(wallet)
+            self.spawn(self._stats_and_report(wallet))
+            return ("⏳ Calcul de l'historique lancé (quelques minutes). "
+                    "Je t'envoie le résultat dès que c'est fini.")
+        if cmd == "/devs":
+            devs = self.db.list_devs()
+            if not devs:
+                return "Aucun dev suivi. Ajoute-en avec /adddev ou dans devs.yaml."
+            lines = [f"<b>{len(devs)} devs suivis</b>"]
+            for d in devs[:60]:
+                stats = (f" — {d['tokens_big'] or 0} gros / {d['tokens_created'] or 0} tokens, "
+                         f"meilleur {money(d['max_ath_usd'])}") if d["stats_updated_at"] else ""
+                lines.append(f"• {esc(d['name'] or short(d['wallet']))} "
+                             f"[{CATEGORIES.get(d['category'], d['category'])}] "
+                             f"<code>{esc(d['wallet'])}</code>{stats}")
+            return "\n".join(lines)
+        if cmd == "/liens":
+            rows = self.db.recent_links()
+            if not rows:
+                return "Aucun nouveau wallet détecté pour l'instant."
+            out = ["<b>Derniers wallets financés par des devs suivis</b>"]
+            for r in rows:
+                a = self.adapters.get(r["chain"])
+                out.append(f"• <code>{esc(r['wallet'])}</code> ← {esc(short(r['parent']))} "
+                           f"({num(r['amount'])} {a.native if a else ''}, {r['hops']} saut(s), {esc(r['chain'])})")
+            return "\n".join(out)
+        if cmd == "/suivi":
+            rows = self.db.tracked_alerts()
+            if not rows:
+                return "Aucun token en cours de suivi."
+            out = [f"<b>{len(rows)} token(s) suivis après alerte</b>"]
+            for r in rows[-20:]:
+                mult = (r["last_mcap_usd"] / r["ref_mcap_usd"]
+                        if r["last_mcap_usd"] and r["ref_mcap_usd"] else None)
+                out.append(f"• {token_title(r['name'], r['symbol'])} : mcap {money(r['last_mcap_usd'])}"
+                           + (f" (×{num(mult, 1)})" if mult else ""))
+            return "\n".join(out)
+        if cmd == "/status":
+            lines = [f"<b>Statut</b>",
+                     f"Mode : {'DRY-RUN (alertes dans le log)' if self.s.dry_run else 'réel'}"
+                     f"{' — EN PAUSE' if self.tg.paused else ''}",
+                     f"Devs suivis : {self.db.count('devs')} | wallets reliés : {self.db.count('wallet_links')}",
+                     f"Alertes envoyées (total) : {self.db.count('alerts')} | "
+                     f"tokens suivis : {len(self.db.tracked_alerts())}"]
+            lines += [a.status() for a in self.adapters.values()]
+            return "\n".join(lines)
+        if cmd == "/pause":
+            self.tg.paused = True
+            return "⏸ Alertes en pause (la surveillance continue). /resume pour reprendre."
+        if cmd == "/resume":
+            self.tg.paused = False
+            return "▶️ Alertes réactivées."
+        return "Commande inconnue. /aide pour la liste."
+
+
+HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
+/adddev &lt;wallet&gt; [nom] — suivre un dev
+/addperso &lt;wallet&gt; &lt;nom&gt; — suivre une personnalité connue
+/deldev &lt;wallet&gt; — ne plus suivre
+/stats &lt;wallet&gt; — calculer l'historique (tokens + ATH) d'un dev suivi
+/devs — liste des devs suivis
+/liens — derniers nouveaux wallets détectés
+/suivi — tokens alertés en cours de suivi
+/status — état du bot
+/pause, /resume — couper / remettre les alertes"""

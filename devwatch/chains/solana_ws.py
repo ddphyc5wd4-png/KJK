@@ -1,4 +1,4 @@
-"""Flux temps réel : websocket Helius (logs des wallets surveillés) et PumpPortal (créations)."""
+"""Solana, flux temps réel : websocket logsSubscribe (Helius ou RPC public) et PumpPortal."""
 from __future__ import annotations
 
 import asyncio
@@ -58,14 +58,14 @@ class _Shard:
                     self._pending.clear(); self._subs.clear(); self._wallet_sub.clear()
                     for w in list(self.wallets):
                         await self.subscribe(w)
-                    log.info("Helius WS #%d connecté (%d wallets)", self.idx, len(self.wallets))
+                    log.info("WS Solana #%d connecté (%d wallets)", self.idx, len(self.wallets))
                     delay = 1
                     async for raw in ws:
                         await self._handle(json.loads(raw))
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001 — on ne veut jamais planter ici
-                log.warning("Helius WS #%d déconnecté : %s — reconnexion dans %ds", self.idx, e, delay)
+                log.warning("WS Solana #%d déconnecté : %s — reconnexion dans %ds", self.idx, e, delay)
             finally:
                 self.ws = None
             await asyncio.sleep(delay)
@@ -94,7 +94,7 @@ class _Shard:
             log.exception("Erreur pendant le traitement d'une transaction de %s", wallet)
 
 
-class HeliusLogsWatcher:
+class LogsWatcher:
     """Répartit les wallets surveillés sur plusieurs connexions websocket."""
 
     def __init__(self, ws_url: str, on_logs: LogsCallback, max_per_conn: int, max_conns: int):

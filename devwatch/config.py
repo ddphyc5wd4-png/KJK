@@ -11,8 +11,7 @@ from dotenv import load_dotenv
 
 @dataclass
 class FundingCfg:
-    min_sol: float = 0.3
-    fresh_max_signatures: int = 3
+    fresh_max_transactions: int = 3
     max_hops: int = 2
     link_ttl_days: float = 30
     notify_new_link: bool = True
@@ -20,7 +19,11 @@ class FundingCfg:
 
 
 @dataclass
-class HeliusCfg:
+class SolanaCfg:
+    enabled: bool = True
+    # Montant minimum (en SOL) envoyé par un dev pour suivre le wallet destinataire
+    min_funding: float = 0.3
+    pumpportal: bool = True
     max_credits_per_day: int = 25000
     max_subscriptions_per_connection: int = 200
     max_connections: int = 4
@@ -28,8 +31,8 @@ class HeliusCfg:
 
 
 @dataclass
-class PumpPortalCfg:
-    enabled: bool = True
+class ChainsCfg:
+    solana: SolanaCfg = field(default_factory=SolanaCfg)
 
 
 @dataclass
@@ -40,6 +43,17 @@ class StatsCfg:
     refresh_ath_every_hours: float = 24
     refresh_ath_max_age_days: float = 30
     refresh_ath_max_tokens: int = 300
+
+
+@dataclass
+class FollowupCfg:
+    enabled: bool = True
+    track_days: float = 7
+    multiples: list[float] = field(default_factory=lambda: [2, 5, 10])
+    collapse_from_peak_pct: float = 80
+    dev_sell_pct: list[float] = field(default_factory=lambda: [50, 95])
+    price_poll_s: float = 60
+    dev_balance_poll_s: float = 300
 
 
 @dataclass
@@ -54,9 +68,9 @@ class Settings:
     devs_file: str = "devs.yaml"
     data_dir: str = "data"
     funding: FundingCfg = field(default_factory=FundingCfg)
-    helius: HeliusCfg = field(default_factory=HeliusCfg)
-    pumpportal: PumpPortalCfg = field(default_factory=PumpPortalCfg)
+    chains: ChainsCfg = field(default_factory=ChainsCfg)
     stats: StatsCfg = field(default_factory=StatsCfg)
+    followup: FollowupCfg = field(default_factory=FollowupCfg)
     alert: AlertCfg = field(default_factory=AlertCfg)
     # Secrets (.env)
     helius_api_key: str = ""
@@ -73,17 +87,17 @@ class Settings:
         return self.base_dir / self.data_dir / "devwatch.log"
 
 
-def _fill(cls, data: dict | None):
+def _fill(cls, data: dict | None, where: str = ""):
     """Construit une dataclass à partir d'un dict, en refusant les clés inconnues."""
     data = data or {}
     obj = cls()
-    known = {f.name: f for f in fields(cls)}
+    known = {f.name for f in fields(cls)}
     for key, value in data.items():
         if key not in known:
-            raise ValueError(f"config.yaml : clé inconnue '{key}' dans {cls.__name__}")
+            raise ValueError(f"config.yaml : clé inconnue '{where}{key}'")
         current = getattr(obj, key)
         if is_dataclass(current):
-            value = _fill(type(current), value)
+            value = _fill(type(current), value, f"{where}{key}.")
         setattr(obj, key, value)
     return obj
 

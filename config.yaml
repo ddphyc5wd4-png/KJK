@@ -10,11 +10,10 @@ devs_file: devs.yaml
 # Base de données et logs
 data_dir: data
 
+# Détection des nouveaux wallets financés par un dev suivi (toutes chaînes)
 funding:
-  # Montant minimum envoyé par un dev suivi pour qu'on regarde le wallet destinataire
-  min_sol: 0.3
   # Un wallet est "neuf" s'il a au plus ce nombre de transactions au moment du financement
-  fresh_max_signatures: 3
+  fresh_max_transactions: 3
   # Nombre de sauts suivis : 1 = dev -> nouveau wallet ; 2 = dev -> wallet -> nouveau wallet
   max_hops: 2
   # Un wallet relié est surveillé pendant ce nombre de jours, puis oublié
@@ -24,34 +23,53 @@ funding:
   # Adresses à ne jamais relier (exchanges, services…). Ajoute-en si tu vois des faux liens.
   ignore_destinations: []
 
-helius:
-  # Plafond de sécurité : au-delà, l'analyse des transactions s'arrête jusqu'au lendemain.
-  # (Offre gratuite = 1 000 000 crédits/mois, soit ~33 000/jour)
-  max_credits_per_day: 25000
-  # Nombre maximum de wallets surveillés par connexion websocket
-  max_subscriptions_per_connection: 200
-  # Offre gratuite = 5 connexions simultanées ; on en garde une de côté
-  max_connections: 4
-  # Requêtes par seconde (offre gratuite : 10)
-  max_rps: 8
-
-pumpportal:
-  enabled: true
+chains:
+  solana:
+    enabled: true
+    # Montant minimum (en SOL) envoyé par un dev pour qu'on suive le wallet destinataire
+    min_funding: 0.3
+    # Flux gratuit PumpPortal : détails en plus sur les créations pump.fun
+    pumpportal: true
+    # Plafond de sécurité Helius : au-delà, l'analyse des transactions s'arrête jusqu'au lendemain
+    # (offre gratuite = 1 000 000 crédits/mois, soit ~33 000/jour)
+    max_credits_per_day: 25000
+    # Nombre maximum de wallets surveillés par connexion websocket
+    max_subscriptions_per_connection: 200
+    # Offre gratuite Helius = 5 connexions simultanées ; on en garde une de côté
+    max_connections: 4
+    # Requêtes par seconde (offre gratuite Helius : 10)
+    max_rps: 8
+  # Ethereum, Robinhood Chain et Elysium arriveront ici (voir NOTES.md)
 
 stats:
-  # Nombre de transactions récentes d'un dev examinées pour retrouver ses tokens (1 crédit chacune)
+  # Nombre de transactions récentes d'un dev examinées pour retrouver ses tokens
   max_transactions_per_dev: 300
   # Nombre maximum de tokens d'un dev dont on calcule l'ATH (GeckoTerminal : 30 requêtes/min)
   max_tokens_per_dev: 40
   # Seuil d'un "gros" token pour les statistiques
   big_ath_usd: 1000000
-  # Mise à jour automatique de l'ATH des tokens récents des devs suivis
-  # (y compris ceux qui ont déclenché une alerte). 0 = désactivé.
+  # Mise à jour automatique de l'ATH des tokens récents des devs suivis. 0 = désactivé.
   refresh_ath_every_hours: 24
   # On ne remet à jour que les tokens créés il y a moins de N jours (ou sans ATH connu)
   refresh_ath_max_age_days: 30
   # Nombre maximum de tokens vérifiés à chaque passage (~2 s par token)
   refresh_ath_max_tokens: 300
+
+# Suivi des tokens après l'alerte
+followup:
+  enabled: true
+  # Durée du suivi après l'alerte
+  track_days: 7
+  # Message quand la mcap atteint ces multiples de la mcap au moment de l'alerte
+  multiples: [2, 5, 10]
+  # Message si le token chute de ce pourcentage depuis son plus haut (rug ou effondrement)
+  collapse_from_peak_pct: 80
+  # Message quand le dev a vendu ces pourcentages de ses tokens
+  dev_sell_pct: [50, 95]
+  # Fréquence de vérification du prix (DexScreener, gratuit)
+  price_poll_s: 60
+  # Fréquence de vérification des tokens détenus par le dev
+  dev_balance_poll_s: 300
 
 alert:
   # Nombre de meilleurs tokens passés du dev affichés dans l'alerte

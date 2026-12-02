@@ -90,8 +90,8 @@ class SolPrice:
 
 
 class GeckoTerminal:
-    """API publique GeckoTerminal (~30 requêtes/min)."""
-    BASE = "https://api.geckoterminal.com/api/v2/networks/solana"
+    """API publique GeckoTerminal (~30 requêtes/min), toutes chaînes."""
+    BASE = "https://api.geckoterminal.com/api/v2/networks"
 
     def __init__(self, http: httpx.AsyncClient, min_interval: float = 2.2):
         self.http = http
@@ -118,10 +118,10 @@ class GeckoTerminal:
                 await asyncio.sleep(3)
         return None
 
-    async def token_ath(self, mint: str) -> dict | None:
+    async def token_ath(self, network: str, token: str) -> dict | None:
         """Retourne {name, symbol, ath_usd, mcap_usd} ou None si le token n'est pas indexé.
         ATH = plus haut journalier du pool principal × supply (approximatif : mèches incluses)."""
-        tok = await self._get(f"/tokens/{mint}")
+        tok = await self._get(f"/{network}/tokens/{token}")
         if not tok:
             return None
         data = tok.get("data") or {}
@@ -134,7 +134,7 @@ class GeckoTerminal:
         ath = None
         if pools and supply:
             pool = pools[0]["id"].split("_", 1)[-1]
-            o = await self._get(f"/pools/{pool}/ohlcv/day",
+            o = await self._get(f"/{network}/pools/{pool}/ohlcv/day",
                                 {"aggregate": 1, "limit": 1000, "currency": "usd", "token": "base"})
             candles = (((o or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
             highs = [c[2] for c in candles if len(c) > 2 and c[2]]
@@ -143,3 +143,55 @@ class GeckoTerminal:
         mcap = a.get("market_cap_usd") or a.get("fdv_usd")
         return {"name": a.get("name") or "", "symbol": a.get("symbol") or "",
                 "ath_usd": ath, "mcap_usd": float(mcap) if mcap else None}
+
+
+class DexScreener:
+    """API publique DexScreener : prix / mcap / liquidité actuels (jusqu'à 30 tokens par requête)."""
+    BASE = "https://api.dexscreener.com/tokens/v1"
+
+    def __init__(self, http: httpx.AsyncClient, min_interval: float = 0.5):
+        self.http = http
+        self.min_interval = min_interval
+        self._last = 0.0
+
+    async def tokens(self, chain_id: str, tokens: list[str]) -> dict[str, dict]:
+        """{token: {"mcap_usd", "liquidity_usd", "price_usd"}} (pair la plus liquide de chaque token)."""
+        out: dict[str, dict] = {}
+        for i in range(0, len(tokens), 30):
+            chunk = tokens[i:i + 30]
+            wait = self._last + self.min_interval - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            self._last = time.monotonic()
+            try:
+                r = await self.http.get(f"{self.BASE}/{chain_id}/{','.join(chunk)}", timeout=15)
+                if r.status_code == 429:
+                    await asyncio.sleep(10)
+                    continue
+                r.raise_for_status()
+                pairs = r.json()
+            except (httpx.HTTPError, ValueError) as e:
+                log.info("DexScreener : %s", e)
+                continue
+            out.update(best_pairs(pairs if isinstance(pairs, list) else [], chunk))
+        return out
+
+
+def best_pairs(pairs: list[dict], wanted: list[str]) -> dict[str, dict]:
+    """Garde, pour chaque token demandé, la pair la plus liquide."""
+    lower = {t.lower(): t for t in wanted}
+    best: dict[str, tuple[float, dict]] = {}
+    for p in pairs:
+        addr = ((p.get("baseToken") or {}).get("address") or "")
+        key = lower.get(addr.lower())
+        if key is None:
+            continue
+        liq = float((p.get("liquidity") or {}).get("usd") or 0)
+        if key not in best or liq > best[key][0]:
+            best[key] = (liq, p)
+    out = {}
+    for token, (liq, p) in best.items():
+        mcap = p.get("marketCap") or p.get("fdv")
+        out[token] = {"mcap_usd": float(mcap) if mcap else None, "liquidity_usd": liq,
+                      "price_usd": float(p["priceUsd"]) if p.get("priceUsd") else None}
+    return out

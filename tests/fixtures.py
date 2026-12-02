@@ -79,3 +79,19 @@ def pumpportal_create(creator=NEW, mint=MINT, name="Super Chien", symbol="SCHIEN
         "marketCapSol": 30.1, "name": name, "symbol": symbol,
         "uri": "https://ipfs.io/ipfs/QmTest", "pool": "pump",
     }
+
+
+def load_real(name):
+    """Vraies transactions Solana récupérées sur le réseau (décembre 2026)."""
+    import json
+    from pathlib import Path
+    return json.loads((Path(__file__).parent / "data" / f"{name}.json").read_text())
+
+
+REAL_CREATOR = "dtrzJPj7yDdvm6eRqBAgxsK2sMJeD9HhBEBB3XMedXy"
+REAL_MINT = "2QNF42pZwfi8pJV3KRNBZDUDm4v4QtkVy61eBYCVPjS5"
+REAL_FUNDER = "ABNL41SwMLVRaCq6okEWsWyvLwm56nazUNwMrTHgmuyf"
+REAL_FUNDED = "9uEVsjh48XYjRVTj4Vaf5grceGnjj5cYfax4BNRyLGR7"
+REAL_CHAIN_SOURCE = "2iJhWTVrpeG1P4HMKRM7BbJPAxzLv7TZ4vqsgDWWhZzu"
+REAL_CHAIN_MIDDLE = "34PmM475qEiy31MTwzqsNaR8ioEfFiW4WMNmp6QdFtjv"
+REAL_CHAIN_FINAL = "ESiSL4fQtbUGCedkgVeLe2ZjUsTDTNT5CSa1PUAgtbtD"
