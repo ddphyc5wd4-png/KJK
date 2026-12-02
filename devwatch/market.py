@@ -97,13 +97,15 @@ class GeckoTerminal:
         self.http = http
         self.min_interval = min_interval
         self._last = 0.0
+        self._lock = asyncio.Lock()   # partagé entre la découverte et la mise à jour des ATH
 
     async def _get(self, path: str, params: dict | None = None) -> dict | None:
         for attempt in range(4):
-            wait = self._last + self.min_interval - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._last = time.monotonic()
+            async with self._lock:
+                wait = self._last + self.min_interval - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                self._last = time.monotonic()
             try:
                 r = await self.http.get(self.BASE + path, params=params, timeout=20)
                 if r.status_code == 404:
@@ -117,6 +119,21 @@ class GeckoTerminal:
                 log.warning("GeckoTerminal %s : %s", path, e)
                 await asyncio.sleep(3)
         return None
+
+    async def pools(self, network: str, path: str, page: int = 1, **params) -> list[dict]:
+        """Liste de pools : path = "trending_pools" ou "dexes/pumpswap/pools", etc.
+        Retourne [{"token", "name", "dex", "mcap_usd"}]."""
+        data = await self._get(f"/{network}/{path}", {"page": page, **params})
+        out = []
+        for p in (data or {}).get("data") or []:
+            a = p.get("attributes") or {}
+            rel = p.get("relationships") or {}
+            token = ((rel.get("base_token") or {}).get("data") or {}).get("id", "").split("_", 1)[-1]
+            mcap = a.get("market_cap_usd") or a.get("fdv_usd")
+            out.append({"token": token, "name": (a.get("name") or "").split(" / ")[0],
+                        "dex": ((rel.get("dex") or {}).get("data") or {}).get("id", ""),
+                        "mcap_usd": float(mcap) if mcap else None})
+        return out
 
     async def token_ath(self, network: str, token: str) -> dict | None:
         """Retourne {name, symbol, ath_usd, mcap_usd} ou None si le token n'est pas indexé.

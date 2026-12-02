@@ -43,7 +43,8 @@ chains:
 
 stats:
   # Nombre de transactions récentes d'un dev examinées pour retrouver ses tokens
-  max_transactions_per_dev: 300
+  # (~1 crédit Helius chacune ; les tokens plus anciens ne sont pas retrouvés)
+  max_transactions_per_dev: 1000
   # Nombre maximum de tokens d'un dev dont on calcule l'ATH (GeckoTerminal : 30 requêtes/min)
   max_tokens_per_dev: 40
   # Seuil d'un "gros" token pour les statistiques
@@ -70,6 +71,28 @@ followup:
   price_poll_s: 60
   # Fréquence de vérification des tokens détenus par le dev
   dev_balance_poll_s: 300
+
+# Découverte automatique de bons devs (Solana / pump.fun)
+discovery:
+  enabled: true
+  # Un passage toutes les N heures (premier passage 15 min après le démarrage)
+  every_hours: 12
+  # On part des tokens pump.fun qui valent au moins ce montant en ce moment
+  min_mcap_usd: 1000000
+  # Pages de résultats GeckoTerminal lues (20 pools par page)
+  pages: 3
+  # Nombre maximum de nouveaux créateurs examinés par passage
+  # (~1000 crédits Helius et quelques minutes chacun)
+  max_new_creators_per_run: 5
+  # true = ajouté directement à la surveillance ; false = seulement proposé sur Telegram
+  auto_add: true
+  # Critères d'un "bon dev"
+  min_big_tokens: 2          # nombre de tokens au-dessus de stats.big_ath_usd
+  min_avg_ath_usd: 300000    # moyenne des ATH de ses tokens
+  # Au-delà de ce nombre de tokens dans ses transactions récentes : robot qui lance en série, ignoré
+  max_tokens_created: 30
+  # Un créateur déjà examiné n'est réexaminé qu'après N jours
+  recheck_after_days: 30
 
 alert:
   # Nombre de meilleurs tokens passés du dev affichés dans l'alerte

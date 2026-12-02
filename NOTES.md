@@ -35,8 +35,23 @@
   - RPC public Solana en secours s'il n'y a pas de clé Helius ;
   - compteurs de transactions reçues et analysées dans `/status`.
 
+- **2026-12-02** — **Découverte automatique des bons devs** (`discovery.py`) :
+  - candidats : tokens pump.fun à plus de 1 M$ (GeckoTerminal, pools tendance + PumpSwap) ;
+  - créateur lu dans le compte bonding curve (`solana_pda.py`, calcul de l'adresse en pur
+    Python, vérifié contre DexScreener) ;
+  - **Découverte sur données réelles** : le compte fait 206 octets. La position 49 contient le
+    *créateur déclaré* (qui touche les frais ; c'est aussi le `developer_address` de
+    GeckoTerminal), qui diffère du signataire dans 2 cas sur 11. La position 174 contient le
+    *déployeur* (le signataire, 8 cas sur 8). Les deux sont examinés ;
+  - le token de départ compte toujours dans l'historique (bug réel corrigé : la création
+    était trop ancienne pour apparaître dans les 150 dernières transactions) ;
+  - historique : 1 000 transactions par défaut (au lieu de 300) ;
+  - test réel : créateurs de CATE (ATH ~121 M$) et ANSEM (ATH ~422 M$) trouvés. Ces ATH ont
+    été vérifiés : ce ne sont pas des mèches de bougies.
+  - Les robots qui lancent en série (plus de 30 tokens dans l'historique récent) sont écartés.
+
 ## État
-- 49 tests automatiques OK (dont des transactions réelles dans `tests/data/`).
+- 55 tests automatiques OK (dont des données réelles dans `tests/data/`).
 - Testé en direct sur le RPC public : détection des financements OK.
 - **Pas encore testé avec la clé Helius ni avec PumpPortal** (PumpPortal est bloqué
   depuis le conteneur). À faire sur le Mac du propriétaire.
@@ -64,8 +79,11 @@
 
 ## Idées en attente (par priorité)
 1. Adaptateur EVM (Ethereum d'abord, puis Robinhood Chain, puis Elysium).
-2. Découverte automatique des bons devs : partir des gros succès récents et retrouver
-   leur créateur (sur pump.fun, le compte « bonding curve » contient le créateur).
+2. Alerte quand un dev suivi est le *créateur déclaré* d'un token déployé par un autre wallet
+   (il faudrait lire la bonding curve de chaque création pump.fun : trop coûteux ? À voir
+   si PumpPortal donne ce champ).
+2b. Découverte : partir aussi des tokens dont l'ATH (et pas seulement la mcap actuelle) dépasse
+   1 M$ ; GeckoTerminal donne `developer_address` sur toutes les chaînes, ce qui sera utile pour l'EVM.
 3. Liste d'exchanges connus : un dev qui retire depuis un exchange vers un wallet neuf est
    aujourd'hui invisible. On pourrait au moins le signaler si le retrait a lieu juste avant
    une création… (difficile).

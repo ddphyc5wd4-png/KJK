@@ -37,7 +37,7 @@ class ChainsCfg:
 
 @dataclass
 class StatsCfg:
-    max_transactions_per_dev: int = 300
+    max_transactions_per_dev: int = 1000
     max_tokens_per_dev: int = 40
     big_ath_usd: float = 1_000_000
     refresh_ath_every_hours: float = 24
@@ -57,6 +57,20 @@ class FollowupCfg:
 
 
 @dataclass
+class DiscoveryCfg:
+    enabled: bool = True
+    every_hours: float = 12
+    min_mcap_usd: float = 1_000_000
+    pages: int = 3
+    max_new_creators_per_run: int = 5
+    auto_add: bool = True
+    min_big_tokens: int = 2
+    min_avg_ath_usd: float = 300_000
+    max_tokens_created: int = 30
+    recheck_after_days: float = 30
+
+
+@dataclass
 class AlertCfg:
     top_past_tokens: int = 5
     metadata_timeout_s: float = 4
@@ -71,6 +85,7 @@ class Settings:
     chains: ChainsCfg = field(default_factory=ChainsCfg)
     stats: StatsCfg = field(default_factory=StatsCfg)
     followup: FollowupCfg = field(default_factory=FollowupCfg)
+    discovery: DiscoveryCfg = field(default_factory=DiscoveryCfg)
     alert: AlertCfg = field(default_factory=AlertCfg)
     # Secrets (.env)
     helius_api_key: str = ""

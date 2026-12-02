@@ -15,6 +15,7 @@ from .chains.solana import SolanaAdapter
 from .chains.solana_tx import SolanaRPC
 from .config import Settings, load_settings
 from .core import DevWatch
+from .discovery import Discovery
 from .db import Database, Identity
 from .followup import FollowUp
 from .formatting import TokenInfo, format_creation_alert
@@ -76,6 +77,10 @@ async def cmd_run(s: Settings):
                  asyncio.create_task(app.ath_refresher()),
                  asyncio.create_task(tg.poll_commands(app.handle_command))]
         tasks += FollowUp(app, DexScreener(http), s.followup).start()
+        if "solana" in app.adapters:
+            app.discovery = Discovery(app, app.adapters["solana"], app.gecko, s.discovery,
+                                      s.stats.big_ath_usd, s.stats.max_transactions_per_dev)
+            tasks.append(asyncio.create_task(app.discovery.loop()))
         await tg.send(f"✅ devwatch démarré — {len(app.watched)} wallets surveillés.", force=True)
 
         stop = asyncio.Event()

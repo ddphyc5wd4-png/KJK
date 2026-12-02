@@ -34,6 +34,7 @@ class DevWatch:
         self._budget_warned: dict[str, str] = {}
         self._tasks: set[asyncio.Task] = set()
         self._stats_running: set[str] = set()
+        self.discovery = None   # branché par __main__ si la chaîne Solana est active
         self.started_at = time.time()
 
     # ------------------------------------------------------------------ état
@@ -217,6 +218,14 @@ class DevWatch:
         finally:
             self._stats_running.discard(wallet)
 
+    async def _discover_and_report(self):
+        try:
+            found = await self.discovery.run_once()
+            await self.tg.reply(f"🔎 Découverte terminée : {len(found)} nouveau(x) bon(s) dev(s).")
+        except Exception as e:  # noqa: BLE001
+            log.exception("Découverte")
+            await self.tg.reply(f"❌ Découverte interrompue : {esc(e)}")
+
     # ------------------------------------------------------------------ commandes
     async def handle_command(self, cmd: str, args: list[str]) -> str:
         if cmd in ("/start", "/aide", "/help"):
@@ -256,6 +265,13 @@ class DevWatch:
             self.spawn(self._stats_and_report(wallet))
             return ("⏳ Calcul de l'historique lancé (quelques minutes). "
                     "Je t'envoie le résultat dès que c'est fini.")
+        if cmd == "/decouvrir":
+            if self.discovery is None:
+                return "Découverte indisponible (Solana non actif)."
+            if self.discovery.running:
+                return "Une découverte est déjà en cours."
+            self.spawn(self._discover_and_report())
+            return "🔎 Découverte lancée (peut prendre 30 min). Je t'écris pour chaque bon dev trouvé."
         if cmd == "/devs":
             devs = self.db.list_devs()
             if not devs:
@@ -312,6 +328,7 @@ HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
 /addperso &lt;wallet&gt; &lt;nom&gt; — suivre une personnalité connue
 /deldev &lt;wallet&gt; — ne plus suivre
 /stats &lt;wallet&gt; — calculer l'historique (tokens + ATH) d'un dev suivi
+/decouvrir — chercher de nouveaux bons devs maintenant
 /devs — liste des devs suivis
 /liens — derniers nouveaux wallets détectés
 /suivi — tokens alertés en cours de suivi

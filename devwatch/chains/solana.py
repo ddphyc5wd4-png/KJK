@@ -6,6 +6,7 @@ import logging
 
 from ..formatting import TokenInfo, platform_of
 from .base import ChainAdapter
+from .solana_pda import PUMP_PROGRAM, parse_bonding_curve_creators, pump_bonding_curve
 from .solana_tx import (LAMPORTS_PER_SOL, CreditBudgetExceeded, SolanaRPC, classify_logs,
                         extract_new_mints, extract_sol_flows, signers, tx_failed)
 from .solana_ws import LogsWatcher, run_pumpportal
@@ -172,6 +173,16 @@ class SolanaAdapter(ChainAdapter):
             if i % 50 == 0:
                 log.info("  %d/%d transactions examinées, %d tokens trouvés", i, len(sigs), len(found))
         return found
+
+    async def pump_creators(self, mint: str) -> list[str]:
+        """Wallets derrière un token pump.fun, lus dans son compte bonding curve (1 seul appel) :
+        le déployeur et, s'il est différent, le créateur déclaré. Vide si ce n'est pas pump.fun."""
+        acc = await self.rpc.call("getAccountInfo", [pump_bonding_curve(mint), {"encoding": "base64"}])
+        value = (acc or {}).get("value")
+        if not value or value.get("owner") != PUMP_PROGRAM:
+            return []
+        c = parse_bonding_curve_creators(value["data"][0])
+        return list(dict.fromkeys(w for w in (c["deployer"], c["declared"]) if w))
 
     async def token_balance(self, owner: str, token: str) -> float | None:
         try:

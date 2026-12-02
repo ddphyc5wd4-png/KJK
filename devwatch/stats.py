@@ -32,14 +32,17 @@ async def update_dev_history(db: Database, adapters: list, gecko: GeckoTerminal,
     return res
 
 
+def compute_stats(rows, big_ath: float) -> dict:
+    aths = [r["ath_usd"] for r in rows if r["ath_usd"]]
+    return {"tokens": len(rows), "big": sum(1 for a in aths if a >= big_ath),
+            "avg_ath": sum(aths) / len(aths) if aths else None, "max_ath": max(aths) if aths else None}
+
+
 def recompute_dev_stats(db: Database, wallet: str, big_ath: float) -> dict:
     """Recalcule les statistiques d'un dev à partir de ses tokens en base."""
-    rows = db.dev_tokens(wallet)
-    aths = [r["ath_usd"] for r in rows if r["ath_usd"]]
-    big = sum(1 for a in aths if a >= big_ath)
-    avg = sum(aths) / len(aths) if aths else None
-    db.update_dev_stats(wallet, len(rows), big, avg, max(aths) if aths else None)
-    return {"tokens": len(rows), "big": big, "avg_ath": avg, "max_ath": max(aths) if aths else None}
+    res = compute_stats(db.dev_tokens(wallet), big_ath)
+    db.update_dev_stats(wallet, res["tokens"], res["big"], res["avg_ath"], res["max_ath"])
+    return res
 
 
 async def refresh_recent_aths(db: Database, gecko: GeckoTerminal, networks: dict[str, str],

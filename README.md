@@ -26,6 +26,14 @@ Il n'y a **aucune analyse du token** (pas de filtre, pas d'IA) : seulement les d
 - il chute de 80 % depuis son plus haut, ce qui signale un rug probable (📉) ;
 - le dev vend 50 %, puis 95 % de ses tokens (🔻).
 
+**Découverte automatique des bons devs** : deux fois par jour, le bot regarde les tokens
+pump.fun qui valent plus de 1 M$ en ce moment et retrouve qui les a créés. Il calcule
+ensuite l'historique de ces créateurs. Ceux qui ont au moins 2 tokens au-dessus de
+1 M$ d'ATH (et qui ne sont pas des robots lançant des centaines de tokens) sont ajoutés
+à la surveillance, et tu reçois un message 🔎. Tu peux aussi lancer une recherche avec
+`/decouvrir`. Pour qu'il propose les devs sans les ajouter, mets `auto_add: false`
+dans `config.yaml` (rubrique `discovery`).
+
 **Chaînes** : Solana pour l'instant. Le programme est déjà organisé pour accueillir
 Ethereum, Robinhood Chain et Elysium. Tu peux déjà ajouter un dev avec une adresse
 `0x…` : il sera surveillé dès que ces chaînes seront activées.
@@ -50,8 +58,12 @@ Ethereum, Robinhood Chain et Elysium. Tu peux déjà ajouter un dev avec une adr
 - **Faux liens possibles** : si un dev envoie du SOL à un wallet neuf qui
   appartient à quelqu'un d'autre (paiement, ami), ce wallet sera quand même
   suivi. C'est pour ça que l'alerte dit « probable ».
-- **Le programme ne connaît que les devs que tu lui donnes.** Il ne trouve pas
-  tout seul « les bons devs ». C'est une évolution possible.
+- **Découverte automatique** : elle ne part que des tokens pump.fun qui valent plus de
+  1 M$ **en ce moment**. Un dev dont tous les succès sont retombés ne sera pas trouvé
+  par ce biais. Ajoute-le toi-même.
+- **Créateur déclaré et déployeur** : sur pump.fun, un token peut être créé par un wallet
+  (le déployeur) « au nom » d'un autre (le créateur déclaré, qui touche les frais). Les
+  alertes en direct se basent sur le déployeur, celui qui signe la création.
 - **Historique et ATH** : on examine les 300 dernières transactions du dev. Un
   dev très actif (qui trade beaucoup) peut avoir des tokens plus anciens non
   trouvés. L'ATH est calculé à partir du plus haut journalier, donc il est
@@ -166,7 +178,7 @@ Le résultat arrive quand le calcul est fini. Sinon, depuis le terminal :
 ```
 
 Cela prend quelques minutes par dev (GeckoTerminal est limité à 30 requêtes par
-minute) et coûte environ 300 crédits Helius par dev. Relance la commande de
+minute) et coûte jusqu'à 1 000 crédits Helius par dev (une par transaction examinée). Relance la commande de
 temps en temps, ou après avoir ajouté un dev. Pour un seul dev :
 
 ```bash
@@ -193,6 +205,7 @@ Pour arrêter : `Ctrl + C`.
 | `/addperso <wallet> <nom>` | suivre une personnalité connue |
 | `/deldev <wallet>` | ne plus suivre (et oublier ses wallets reliés) |
 | `/stats <wallet>` | calculer l'historique d'un dev suivi (tokens créés + ATH) |
+| `/decouvrir` | chercher de nouveaux bons devs tout de suite |
 | `/devs` | liste des devs suivis, avec leurs stats |
 | `/suivi` | tokens alertés en cours de suivi, avec leur multiple actuel |
 | `/liens` | derniers wallets neufs financés par des devs suivis |
@@ -210,7 +223,8 @@ Les principaux réglages :
 - `max_hops` : nombre de sauts suivis ;
 - `link_ttl_days` : durée de surveillance d'un wallet relié ;
 - `ignore_destinations` : adresses à ne jamais relier, si tu vois des faux liens ;
-- `followup` : paliers du suivi après alerte (multiples, chute, ventes du dev).
+- `followup` : paliers du suivi après alerte (multiples, chute, ventes du dev) ;
+- `discovery` : critères et fréquence de la découverte automatique.
 
 ---
 
