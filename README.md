@@ -1,0 +1,239 @@
+# devwatch — alertes quand un dev suivi lance un token
+
+Le programme surveille une liste de wallets Solana : des devs qui ont déjà lancé
+de bons coins, ou des personnalités connues. Dès que l'un d'eux crée un token,
+tu reçois un message Telegram avec :
+
+- le **nom**, le **ticker**, le **contrat**, la plateforme, la description, les
+  liens du projet (site, X, Telegram), l'achat du dev à la création et la mcap
+  de départ ;
+- les **infos sur le dev** : son nom, sa catégorie (personnalité connue / dev
+  connu), tes notes, son historique (nombre de tokens, combien au-dessus de
+  1 M$ d'ATH, moyenne et meilleur ATH, ses meilleurs tokens passés).
+
+**Le point clé : les changements de wallet.** Un dev connu crée souvent ses
+tokens depuis un wallet neuf, pour ne pas être reconnu. Le programme surveille
+donc aussi les **envois de SOL** des devs suivis. Dès qu'un dev finance un
+wallet neuf, ce wallet est enregistré et surveillé à son tour (sur 2 sauts au
+maximum). Quand il crée un token, l'alerte part tout de suite, avec la mention
+« ⚠️ Nouveau wallet probable de X ». Tu reçois aussi un petit message
+« 👀 X vient de financer un wallet neuf » au moment du financement.
+
+Il n'y a **aucune analyse du token** (pas de filtre, pas d'IA) : seulement les devs.
+
+## Ce que ça coûte
+
+**Rien**. Seules des offres gratuites sont utilisées :
+
+| Service | Rôle | Limite gratuite |
+|---|---|---|
+| PumpPortal | Voir chaque création pump.fun en temps réel | Gratuit, une seule connexion |
+| Helius | Surveiller les wallets des devs, lire leurs transactions | 1 million de crédits/mois (le programme s'arrête de lui-même à 25 000/jour) |
+| GeckoTerminal | Calculer l'ATH des anciens tokens d'un dev | ~30 requêtes/min |
+| CoinGecko / DexScreener | Prix du SOL (pour la mcap en $) | gratuit |
+| Telegram | Recevoir les alertes | gratuit |
+
+## Limites à connaître
+
+- **Si un dev passe par un exchange** (il retire du SOL de Binance vers un wallet
+  neuf) ou par un mixer, le lien est invisible : aucun outil gratuit ne peut le voir.
+- **Faux liens possibles** : si un dev envoie du SOL à un wallet neuf qui
+  appartient à quelqu'un d'autre (paiement, ami), ce wallet sera quand même
+  suivi. C'est pour ça que l'alerte dit « probable ».
+- **Le programme ne connaît que les devs que tu lui donnes.** Il ne trouve pas
+  tout seul « les bons devs ». C'est une évolution possible.
+- **Historique et ATH** : on examine les 300 dernières transactions du dev. Un
+  dev très actif (qui trade beaucoup) peut avoir des tokens plus anciens non
+  trouvés. L'ATH est calculé à partir du plus haut journalier, donc il est
+  approximatif (les pics très courts comptent).
+- **Plateformes** : toutes les créations faites par un wallet surveillé sont
+  vues via Helius (pump.fun, letsbonk, autres). PumpPortal n'apporte que plus de
+  détails sur les créations pump.fun (achat du dev, mcap de départ).
+- **Sans clé Helius**, seuls les wallets déjà dans la liste sont reconnus, et
+  rien n'est détecté pour les nouveaux wallets.
+
+---
+
+## Installation sur Mac (pas à pas)
+
+### 1. Python
+
+Ouvre le **Terminal** (Applications → Utilitaires → Terminal) et tape :
+
+```bash
+python3 --version
+```
+
+Il faut une version 3.10 ou plus récente. Sinon, installe Python depuis
+<https://www.python.org/downloads/>.
+
+### 2. Le projet
+
+Place le dossier du projet où tu veux, par exemple dans ton dossier personnel,
+puis :
+
+```bash
+cd ~/memebot
+```
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+.venv/bin/pip install -r requirements.txt
+```
+
+### 3. Clé Helius (gratuite)
+
+1. Va sur <https://dashboard.helius.dev> et crée un compte (pas besoin de carte bancaire).
+2. Copie ta **API key** depuis le tableau de bord.
+
+### 4. Bot Telegram
+
+1. Dans Telegram, cherche **@BotFather**, envoie `/newbot` et suis les
+   instructions (nom du bot, puis un identifiant qui finit par `bot`).
+2. BotFather te donne un **jeton** (du genre `123456:ABC-...`). Garde-le secret.
+3. Pour connaître ton **chat ID** : cherche **@userinfobot** dans Telegram,
+   envoie-lui un message, il te répond avec ton `Id` (un nombre).
+4. **Ouvre la conversation avec ton propre bot et appuie sur « Démarrer »**,
+   sinon il n'a pas le droit de t'écrire.
+
+### 5. Le fichier `.env` (tes secrets)
+
+```bash
+cp .env.example .env
+```
+
+```bash
+open -e .env
+```
+
+Remplis les trois lignes, puis enregistre :
+
+```
+HELIUS_API_KEY=ta_cle_helius
+TELEGRAM_BOT_TOKEN=le_jeton_de_botfather
+TELEGRAM_CHAT_ID=ton_chat_id
+```
+
+Ce fichier n'est jamais envoyé sur git (il est dans `.gitignore`). Le bot
+ignore tout message qui ne vient pas de ton chat ID.
+
+### 6. Vérifier Telegram
+
+```bash
+.venv/bin/python -m devwatch test-alert
+```
+
+Tu dois recevoir sur ton téléphone une alerte marquée 🧪 TEST, avec un faux
+token et un faux dev. Regarde si la mise en forme te plaît.
+
+### 7. Ajouter des devs
+
+Soit dans `devs.yaml` (ouvre-le avec `open -e devs.yaml`) :
+
+```yaml
+devs:
+  - wallet: "AdresseSolanaDuDev..."
+    nom: "Nom du dev"
+    categorie: dev            # ou personnalite, ou autre
+    notes: "A lancé TOKEN_A et TOKEN_B"
+```
+
+Soit directement depuis Telegram, une fois le bot lancé :
+`/adddev <wallet> <nom>` ou `/addperso <wallet> <nom>`.
+
+### 8. Calculer l'historique des devs (tokens passés + ATH)
+
+```bash
+.venv/bin/python -m devwatch stats
+```
+
+Cela prend quelques minutes par dev (GeckoTerminal est limité à 30 requêtes par
+minute) et coûte environ 300 crédits Helius par dev. Relance la commande de
+temps en temps, ou après avoir ajouté un dev. Pour un seul dev :
+
+```bash
+.venv/bin/python -m devwatch stats AdresseDuDev
+```
+
+### 9. Lancer
+
+Au début, `config.yaml` contient `dry_run: true` : les alertes sont seulement
+écrites à l'écran et dans `data/devwatch.log`. Pour les recevoir sur Telegram,
+mets `dry_run: false`.
+
+```bash
+.venv/bin/python -m devwatch run
+```
+
+Pour arrêter : `Ctrl + C`.
+
+### Commandes Telegram
+
+| Commande | Effet |
+|---|---|
+| `/adddev <wallet> [nom]` | suivre un dev |
+| `/addperso <wallet> <nom>` | suivre une personnalité connue |
+| `/deldev <wallet>` | ne plus suivre (et oublier ses wallets reliés) |
+| `/devs` | liste des devs suivis, avec leurs stats |
+| `/liens` | derniers wallets neufs financés par des devs suivis |
+| `/status` | état : wallets surveillés, alertes, crédits Helius du jour |
+| `/pause`, `/resume` | couper / remettre les alertes (la surveillance continue) |
+
+### Réglages (`config.yaml`)
+
+Les principaux réglages :
+
+- `min_sol` : montant minimum envoyé par un dev pour qu'on suive le wallet
+  destinataire (0,3 SOL par défaut) ;
+- `fresh_max_signatures` : nombre maximum de transactions pour qu'un wallet
+  soit considéré comme neuf ;
+- `max_hops` : nombre de sauts suivis ;
+- `link_ttl_days` : durée de surveillance d'un wallet relié ;
+- `ignore_destinations` : adresses à ne jamais relier, si tu vois des faux liens.
+
+---
+
+## Faire tourner le bot 24 h/24 sur le Mac
+
+Le bot se lance tout seul à l'ouverture de ta session, redémarre s'il plante,
+et empêche le Mac de se mettre en veille tant qu'il tourne.
+
+**Activer** (depuis le dossier du projet) :
+
+```bash
+mkdir -p data && sed "s#DOSSIER_DU_PROJET#$(pwd)#g" deploy/com.devwatch.plist > ~/Library/LaunchAgents/com.devwatch.plist
+```
+
+```bash
+launchctl load ~/Library/LaunchAgents/com.devwatch.plist
+```
+
+**Désactiver** :
+
+```bash
+launchctl unload ~/Library/LaunchAgents/com.devwatch.plist
+```
+
+**Voir ce qu'il fait** :
+
+```bash
+tail -f data/devwatch.log
+```
+
+⚠️ Un MacBook **écran fermé** et sur batterie se met en veille quand même.
+Laisse-le ouvert et branché, ou branché à un écran externe.
+
+## Tests automatiques
+
+```bash
+.venv/bin/python -m pytest
+```
+
+Ces tests vérifient, avec des données simulées : la détection d'un financement
+vers un wallet neuf, le refus des vieux wallets et des petits montants, la
+limite de sauts, l'alerte sur création (avec « nouveau wallet probable »), une
+seule alerte par token même s'il est vu deux fois, le refus des autres chats
+Telegram, le dry-run, la pause et le plafond de crédits Helius.

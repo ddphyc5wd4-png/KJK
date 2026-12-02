@@ -1,0 +1,17 @@
+# Liste des devs à surveiller. Importée à chaque démarrage (les ajouts faits par
+# /adddev sur Telegram sont gardés en base même s'ils ne sont pas ici).
+#
+# categorie :
+#   personnalite  -> personne connue (célébrité, KOL, fondateur…)
+#   dev           -> dev qui a déjà lancé de bons coins
+#   autre
+#
+# Exemple (retire le # pour l'activer) :
+#
+# devs:
+#   - wallet: "REMPLACE_PAR_UNE_ADRESSE_SOLANA"
+#     nom: "Nom du dev"
+#     categorie: dev
+#     notes: "A lancé TOKEN_A et TOKEN_B"
+
+devs: []

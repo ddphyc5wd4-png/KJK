@@ -1,0 +1,145 @@
+"""Données publiques gratuites : métadonnées d'un token, prix du SOL, ATH via GeckoTerminal."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+MAX_METADATA_BYTES = 200_000
+
+
+def _ipfs(url: str) -> str:
+    if url.startswith("ipfs://"):
+        return "https://ipfs.io/ipfs/" + url[len("ipfs://"):]
+    return url
+
+
+async def fetch_metadata(http: httpx.AsyncClient, uri: str, timeout: float) -> dict:
+    """Lit le JSON de métadonnées (description, liens). Texte seulement, taille limitée."""
+    if not uri or not uri.startswith(("http://", "https://", "ipfs://")):
+        return {}
+    try:
+        async with http.stream("GET", _ipfs(uri), timeout=timeout, follow_redirects=True) as r:
+            if r.status_code != 200:
+                return {}
+            body = b""
+            async for chunk in r.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_METADATA_BYTES:
+                    return {}
+        data = json.loads(body)
+        return data if isinstance(data, dict) else {}
+    except (httpx.HTTPError, ValueError, asyncio.TimeoutError) as e:
+        log.info("Métadonnées illisibles (%s) : %s", uri, e)
+        return {}
+
+
+def extract_links(meta: dict) -> dict[str, str]:
+    """Récupère site / X / Telegram, quel que soit le format (pump.fun, Metaplex…)."""
+    links: dict[str, str] = {}
+    sources = [meta, meta.get("extensions") or {}, meta.get("properties") or {}]
+    for src in sources:
+        if not isinstance(src, dict):
+            continue
+        for key, name in (("website", "site"), ("twitter", "x"), ("x", "x"), ("telegram", "telegram")):
+            v = src.get(key)
+            if isinstance(v, str) and v.startswith(("http://", "https://")) and name not in links:
+                links[name] = v
+    return links
+
+
+class SolPrice:
+    def __init__(self, http: httpx.AsyncClient, ttl: float = 120):
+        self.http = http
+        self.ttl = ttl
+        self._value: float | None = None
+        self._at = 0.0
+
+    async def get(self) -> float | None:
+        if self._value and time.monotonic() - self._at < self.ttl:
+            return self._value
+        for fetch in (self._coingecko, self._dexscreener):
+            try:
+                self._value = await fetch()
+                self._at = time.monotonic()
+                return self._value
+            except (httpx.HTTPError, KeyError, ValueError, IndexError, TypeError) as e:
+                log.info("Prix du SOL indisponible via %s : %s", fetch.__name__, e)
+        return self._value
+
+    async def _coingecko(self) -> float:
+        r = await self.http.get("https://api.coingecko.com/api/v3/simple/price",
+                                params={"ids": "solana", "vs_currencies": "usd"}, timeout=5)
+        r.raise_for_status()
+        return float(r.json()["solana"]["usd"])
+
+    async def _dexscreener(self) -> float:
+        r = await self.http.get(
+            "https://api.dexscreener.com/tokens/v1/solana/So11111111111111111111111111111111111111112",
+            timeout=5)
+        r.raise_for_status()
+        pairs = [p for p in r.json() if p.get("baseToken", {}).get("symbol") == "SOL"
+                 and p.get("quoteToken", {}).get("symbol") in ("USDC", "USDT")]
+        pairs.sort(key=lambda p: (p.get("liquidity") or {}).get("usd") or 0, reverse=True)
+        return float(pairs[0]["priceUsd"])
+
+
+class GeckoTerminal:
+    """API publique GeckoTerminal (~30 requêtes/min)."""
+    BASE = "https://api.geckoterminal.com/api/v2/networks/solana"
+
+    def __init__(self, http: httpx.AsyncClient, min_interval: float = 2.2):
+        self.http = http
+        self.min_interval = min_interval
+        self._last = 0.0
+
+    async def _get(self, path: str, params: dict | None = None) -> dict | None:
+        for attempt in range(4):
+            wait = self._last + self.min_interval - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            self._last = time.monotonic()
+            try:
+                r = await self.http.get(self.BASE + path, params=params, timeout=20)
+                if r.status_code == 404:
+                    return None
+                if r.status_code == 429:
+                    await asyncio.sleep(15 * (attempt + 1))
+                    continue
+                r.raise_for_status()
+                return r.json()
+            except httpx.HTTPError as e:
+                log.warning("GeckoTerminal %s : %s", path, e)
+                await asyncio.sleep(3)
+        return None
+
+    async def token_ath(self, mint: str) -> dict | None:
+        """Retourne {name, symbol, ath_usd, mcap_usd} ou None si le token n'est pas indexé.
+        ATH = plus haut journalier du pool principal × supply (approximatif : mèches incluses)."""
+        tok = await self._get(f"/tokens/{mint}")
+        if not tok:
+            return None
+        data = tok.get("data") or {}
+        a = data.get("attributes") or {}
+        try:
+            supply = float(a.get("normalized_total_supply") or 0)
+        except (TypeError, ValueError):
+            supply = 0.0
+        pools = ((data.get("relationships") or {}).get("top_pools") or {}).get("data") or []
+        ath = None
+        if pools and supply:
+            pool = pools[0]["id"].split("_", 1)[-1]
+            o = await self._get(f"/pools/{pool}/ohlcv/day",
+                                {"aggregate": 1, "limit": 1000, "currency": "usd", "token": "base"})
+            candles = (((o or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+            highs = [c[2] for c in candles if len(c) > 2 and c[2]]
+            if highs:
+                ath = max(highs) * supply
+        mcap = a.get("market_cap_usd") or a.get("fdv_usd")
+        return {"name": a.get("name") or "", "symbol": a.get("symbol") or "",
+                "ath_usd": ath, "mcap_usd": float(mcap) if mcap else None}
