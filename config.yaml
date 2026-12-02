@@ -45,6 +45,13 @@ stats:
   max_tokens_per_dev: 40
   # Seuil d'un "gros" token pour les statistiques
   big_ath_usd: 1000000
+  # Mise à jour automatique de l'ATH des tokens récents des devs suivis
+  # (y compris ceux qui ont déclenché une alerte). 0 = désactivé.
+  refresh_ath_every_hours: 24
+  # On ne remet à jour que les tokens créés il y a moins de N jours (ou sans ATH connu)
+  refresh_ath_max_age_days: 30
+  # Nombre maximum de tokens vérifiés à chaque passage (~2 s par token)
+  refresh_ath_max_tokens: 300
 
 alert:
   # Nombre de meilleurs tokens passés du dev affichés dans l'alerte

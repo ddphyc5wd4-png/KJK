@@ -37,6 +37,9 @@ class StatsCfg:
     max_transactions_per_dev: int = 300
     max_tokens_per_dev: int = 40
     big_ath_usd: float = 1_000_000
+    refresh_ath_every_hours: float = 24
+    refresh_ath_max_age_days: float = 30
+    refresh_ath_max_tokens: int = 300
 
 
 @dataclass

@@ -149,6 +149,13 @@ class Database:
             "SELECT * FROM dev_tokens WHERE dev_wallet=? ORDER BY ath_usd DESC NULLS LAST",
             (dev_wallet,)))
 
+    def tokens_to_refresh(self, created_after: float) -> list[sqlite3.Row]:
+        """Tokens récents (ou sans ATH connu) dont l'ATH peut encore changer."""
+        return list(self.conn.execute(
+            """SELECT * FROM dev_tokens
+               WHERE ath_usd IS NULL OR created_at IS NULL OR created_at >= ?
+               ORDER BY created_at DESC NULLS LAST""", (created_after,)))
+
     # ---------- wallets reliés ----------
     def add_link(self, wallet: str, root_dev: str, parent: str, hops: int,
                  amount_sol: float, signature: str, ttl_days: float) -> bool:

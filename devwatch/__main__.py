@@ -51,7 +51,7 @@ async def cmd_run(s: Settings):
     async with httpx.AsyncClient(headers={"User-Agent": "devwatch/1.0"}) as http:
         tg = Telegram(s.telegram_bot_token, s.telegram_chat_id, http, s.dry_run)
         rpc = make_rpc(s, db, http)
-        app = DevWatch(s, db, tg, http, rpc=rpc, sol_price=SolPrice(http))
+        app = DevWatch(s, db, tg, http, rpc=rpc, sol_price=SolPrice(http), gecko=GeckoTerminal(http))
         n = app.import_devs_file()
         log.info("devs.yaml : %d devs importés ; %d devs en base", n, db.count("devs"))
         if rpc is None:
@@ -69,6 +69,7 @@ async def cmd_run(s: Settings):
             log.warning("Aucun dev suivi : ajoute des wallets dans devs.yaml ou via /adddev")
 
         tasks = [asyncio.create_task(app.housekeeping()),
+                 asyncio.create_task(app.ath_refresher()),
                  asyncio.create_task(tg.poll_commands(app.handle_command))]
         if s.pumpportal.enabled:
             tasks.append(asyncio.create_task(run_pumpportal(app.on_pumpportal_create)))

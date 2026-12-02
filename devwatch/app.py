@@ -14,6 +14,7 @@ from .formatting import TokenInfo, esc, format_creation_alert, format_new_link, 
 from .market import extract_links, fetch_metadata
 from .solana import (LAMPORTS_PER_SOL, CreditBudgetExceeded, classify_logs, extract_new_mints,
                      extract_sol_transfers, is_valid_address, signers, tx_failed)
+from .stats import refresh_recent_aths
 
 log = logging.getLogger(__name__)
 
@@ -218,6 +219,20 @@ class DevWatch:
             if expired:
                 log.info("%d wallets reliés expirés, plus surveillés", len(expired))
                 await self.sync_watcher()
+
+    async def ath_refresher(self, first_delay_s: float = 600):
+        """Met à jour l'ATH des tokens récents des devs suivis, à intervalle régulier."""
+        st = self.s.stats
+        if not st.refresh_ath_every_hours or self.gecko is None:
+            return
+        await asyncio.sleep(first_delay_s)
+        while True:
+            try:
+                await refresh_recent_aths(self.db, self.gecko, st.refresh_ath_max_age_days,
+                                          st.big_ath_usd, st.refresh_ath_max_tokens)
+            except Exception:  # noqa: BLE001 — ne jamais arrêter le bot pour ça
+                log.exception("Mise à jour des ATH")
+            await asyncio.sleep(st.refresh_ath_every_hours * 3600)
 
     # ------------------------------------------------------------------ commandes
     async def handle_command(self, cmd: str, args: list[str]) -> str:
