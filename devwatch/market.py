@@ -170,6 +170,12 @@ class GeckoTerminal:
                         "mcap_usd": float(mcap) if mcap else None})
         return out
 
+    async def token_developer(self, network: str, token: str) -> str | None:
+        """Adresse du développeur d'un token, selon GeckoTerminal (toutes chaînes)."""
+        info = await self._get(f"/{network}/tokens/{token}/info")
+        dev = (((info or {}).get("data") or {}).get("attributes") or {}).get("developer_address")
+        return dev or None
+
     async def token_ath(self, network: str, token: str) -> dict | None:
         """Retourne {name, symbol, ath_usd, mcap_usd} ou None si le token n'est pas indexé.
         ATH = plus haut journalier du pool principal × supply (approximatif : mèches incluses)."""

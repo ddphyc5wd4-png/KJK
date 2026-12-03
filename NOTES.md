@@ -154,8 +154,14 @@
   (`editMessageText`) avec la description et les liens. Les notifications de financement en attente
   de regroupement sont envoyées à l'arrêt du bot.
 
+- **2026-12-03** — **`/qui <token>`** : retrouve qui a lancé un token (pump.fun : bonding curve ;
+  sinon `developer_address` de GeckoTerminal ; EVM : recherche sur la chaîne du bloc où le contrat
+  apparaît, limitée à l'historique du RPC public), analyse son historique (comme la découverte) et
+  propose un bouton « ➕ Suivre ce dev ». Testé en réel : CATE (Solana), 4/4 tokens Robinhood récents.
+  GeckoTerminal ne donne pas toujours `developer_address` (vide pour PEPE et des tokens Robinhood).
+
 ## État
-- 122 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
+- 127 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

@@ -173,6 +173,39 @@ class EvmAdapter(ChainAdapter):
                 chain=self.name, token=addr, creator=wallet, name=info["name"], symbol=info["symbol"],
                 platform=platform, tx_id=tx["hash"], source="rpc", native=self.native))
 
+    async def token_creator(self, token: str, windows: tuple[int, ...] = (500, 5000, 50000)) -> str | None:
+        """Wallet qui a créé un token RÉCENT : on cherche le bloc où son contrat apparaît, puis la
+        transaction qui l'a créé. Limité à l'historique gardé par le RPC (court sur les RPC publics)."""
+        token = token.lower()
+        head = await self.rpc.block_number()
+        if await self.rpc.code(token) == "0x":
+            return None                       # pas un contrat
+        block = None
+        for back in windows:
+            lo = max(0, head - back)
+            try:
+                if await self.rpc.code(token, lo) != "0x":
+                    continue                  # existait déjà : on cherche plus loin
+            except RuntimeError:
+                return None                   # historique indisponible aussi loin
+
+            async def exists(b: int) -> bool:
+                return await self.rpc.code(token, b) != "0x"
+            try:
+                block = await first_block_where(exists, lo, head)
+            except RuntimeError:
+                return None
+            break
+        if block is None:
+            return None
+        blk = await self.rpc.block(block) or {}
+        txs = blk.get("transactions") or []
+        receipts = await self.rpc.batch([("eth_getTransactionReceipt", [t["hash"]]) for t in txs])
+        for t, rc in zip(txs, receipts):
+            if rc and token in created_token_candidates(rc):
+                return (t.get("from") or "").lower() or None
+        return None
+
     async def read_token(self, address: str) -> dict | None:
         name, symbol, decimals = await self.rpc.batch([
             ("eth_call", [{"to": address, "data": SEL_NAME}, "latest"]),

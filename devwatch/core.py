@@ -424,6 +424,81 @@ class DevWatch:
         finally:
             self._stats_running.discard(wallet)
 
+    async def find_token_creators(self, token: str) -> tuple[str | None, list[str]]:
+        """(chaîne, [créateurs]) d'un token : pump.fun via la bonding curve (déployeur + créateur
+        déclaré), sinon l'adresse de développeur donnée par GeckoTerminal."""
+        fam = address_family(token)
+        for adapter in self.adapters.values():
+            if adapter.family != fam:
+                continue
+            creators = []
+            if hasattr(adapter, "pump_creators"):
+                try:
+                    creators = await adapter.pump_creators(token)
+                except Exception as e:
+                    log.info("Bonding curve de %s illisible : %s", token, e)
+            if not creators and adapter.geckoterminal_id:
+                dev = await self.gecko.token_developer(adapter.geckoterminal_id, token)
+                creators = [normalize_address(dev)] if dev else []
+            if not creators and hasattr(adapter, "token_creator"):
+                try:
+                    dev = await adapter.token_creator(token)
+                except Exception as e:
+                    log.info("%s : créateur de %s introuvable sur la chaîne : %s", adapter.label, token, e)
+                    dev = None
+                creators = [dev] if dev else []
+            if creators:
+                return adapter.name, creators
+        return None, []
+
+    async def _who_and_report(self, token: str):
+        try:
+            await self.tg.reply(*await self.who_report(token))
+        except Exception as e:
+            log.exception("/qui %s", token)
+            await self.tg.reply(f"❌ Recherche impossible : {esc(e)}")
+
+    async def who_report(self, token: str) -> tuple[str, list]:
+        """Texte + boutons de la réponse à /qui."""
+        chain, creators = await self.find_token_creators(token)
+        if not creators:
+            return ("Je n'ai pas trouvé le créateur de ce token (ni pump.fun, ni GeckoTerminal ne le "
+                    "connaissent). Vérifie l'adresse, ou réessaie dans quelques minutes s'il est tout neuf."), []
+        adapter = self.adapters[chain]
+        tok = await self.gecko.token_ath(adapter.geckoterminal_id, token) if adapter.geckoterminal_id else None
+        title = token_title((tok or {}).get("name", ""), (tok or {}).get("symbol", "")) if tok else esc(short(token))
+        lines = [f"🔍 <b>Qui a lancé {title} ?</b> ({esc(adapter.label)})"]
+        if tok:
+            lines.append(f"MCap actuelle : {money(tok.get('mcap_usd'))} | ATH : {money(tok.get('ath_usd'))}")
+        buttons = []
+        for i, w in enumerate(creators[:2]):
+            role = ("Créateur" if len(creators) == 1 else
+                    ("Déployeur (a signé la création)" if i == 0 else "Créateur déclaré (touche les frais)"))
+            lines += ["", f"👤 <b>{role}</b> : <code>{esc(w)}</code>"]
+            dev = self.db.get_dev(w)
+            if dev is not None:
+                lines.append(f"✅ Déjà suivi : {esc(dev['name'] or short(w))} "
+                             f"({esc(CATEGORIES.get(dev['category'], dev['category']))})")
+                if dev["stats_updated_at"]:
+                    lines.append(f"{dev['tokens_big'] or 0} gros succès sur {dev['tokens_created'] or 0} tokens, "
+                                 f"meilleur ATH {money(dev['max_ath_usd'])}")
+                buttons.append([("📋 Fiche du dev", f"dev|{w}")])
+                continue
+            if self.discovery is not None and chain == "solana":
+                v = await self.discovery.examine(w, {"token": token})
+                st = v.stats
+                verdict = "👍 <b>bon dev</b>" if v.ok else f"👎 {esc(v.reason)}"
+                lines.append(f"{st['tokens']} token(s) trouvés, {st['big']} au-dessus de "
+                             f"{money(self.s.stats.big_ath_usd)} d'ATH, moyenne {money(st['avg_ath'])} — {verdict}")
+                best = sorted((r for r in st.get("rows", []) if r["ath_usd"]), key=lambda r: -r["ath_usd"])[:5]
+                if best:
+                    lines.append("Meilleurs : " + ", ".join(
+                        f"{esc(r['symbol'] or short(r['token']))} ({money(r['ath_usd'])})" for r in best))
+            else:
+                lines.append("Historique non disponible sur cette chaîne.")
+            buttons.append([("➕ Suivre ce dev", f"adddev|{w}")])
+        return "\n".join(lines), buttons
+
     async def _discover_and_report(self):
         try:
             found = await self.discovery.run_once()
@@ -485,6 +560,13 @@ class DevWatch:
             if not args or address_family(args[0]) is None:
                 return "Usage : /dev &lt;wallet&gt;"
             return self.dev_card(normalize_address(args[0]))
+        if cmd == "/qui":
+            if not args or address_family(args[0]) is None:
+                return ("Usage : /qui &lt;adresse du token&gt; — je retrouve qui l'a lancé et si c'est un bon dev.")
+            if self.gecko is None:
+                return "Recherche indisponible."
+            self.spawn(self._who_and_report(normalize_address(args[0])))
+            return "🔍 Je cherche qui a lancé ce token (jusqu'à quelques minutes)…"
         if cmd == "/export":
             return self.export_devs()
         if cmd == "/recap":
@@ -556,6 +638,7 @@ HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
 /dev &lt;wallet&gt; — fiche complète d'un dev (tokens, wallets reliés, alertes)
 /devs — liste des devs suivis
 /recap — récapitulatif des dernières 24 h
+/qui &lt;token&gt; — qui a lancé ce token ? bon dev ou pas ? (avec bouton pour le suivre)
 /export — ta liste de devs au format devs.yaml (sauvegarde)
 /liens — derniers nouveaux wallets détectés
 /suivi — tokens alertés en cours de suivi

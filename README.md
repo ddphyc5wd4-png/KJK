@@ -243,6 +243,7 @@ Chaque alerte a trois boutons : **📋 Fiche du dev**, **📊 Historique** (lanc
 | `/decouvrir` | chercher de nouveaux bons devs tout de suite |
 | `/dev <wallet>` | fiche complète d'un dev : tokens, wallets reliés, dernières alertes |
 | `/devs` | liste des devs suivis, avec leurs stats |
+| `/qui <token>` | qui a lancé ce token ? Son historique, et si c'est un bon dev, avec un bouton « ➕ Suivre ce dev » |
 | `/export` | ta liste de devs au format `devs.yaml`, à copier pour la sauvegarder |
 | `/recap` | récapitulatif des dernières 24 h (envoyé aussi chaque soir à 21 h) |
 | `/suivi` | tokens alertés en cours de suivi, avec leur multiple actuel |
