@@ -186,8 +186,12 @@
   dans l'alerte ; lien Jupiter (acheter) ; projection mensuelle des crédits Helius dans `/status` ;
   sauvegarde quotidienne de la base dans `data/backups/` (7 gardées).
 
+- **2026-12-03** — Menu des commandes Telegram (`setMyCommands`), `/aide` par thèmes, `/top` (classement des
+  créateurs par migrations). Test réel complet de 10 min (seuil de découverte abaissé à 1 pour le
+  test) : 6 alertes, 3 analyses déclenchées par de vraies migrations (plafond respecté), 0 erreur.
+
 ## État
-- 125 tests automatiques OK (Solana uniquement), `ruff` propre, couverture ~77 % (dont des données réelles Solana dans `tests/data/`).
+- 127 tests automatiques OK (Solana uniquement), `ruff` propre, couverture ~77 % (dont des données réelles Solana dans `tests/data/`).
 - Testé en direct : financements et créations Solana (pump.fun, letsbonk), PumpPortal, créateur déclaré, `/qui`.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

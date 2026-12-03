@@ -142,8 +142,9 @@ class Discovery:
         try:
             v = await self.examine(wallet, {"token": token})
             ok = v.ok or not v.reason.startswith("robot")
-            reason = v.reason if v.ok else (f"{graduations} tokens ont migré en "
-                                             f"{self.cfg.graduations_window_days:.0f} j" if ok else v.reason)
+            migr = (f"{graduations} tokens ont migré" if graduations > 1 else "1 token a migré")
+            reason = v.reason if v.ok else (f"{migr} en {self.cfg.graduations_window_days:.0f} j"
+                                            if ok else v.reason)
             self.core.db.kv_set(self._seen_key(wallet), json.dumps(
                 {"at": now, "ok": ok, "reason": reason, "seed": token, "via": "migrations"}))
             log.info("Découverte (migrations) : %s (%d migrations) -> %s", wallet, graduations, reason)
