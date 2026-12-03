@@ -26,6 +26,10 @@ BENIGN_TOP_LEVEL = {
     "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
 }
 _INVOKE_RE = re.compile(r"^Program (\w+) invoke \[(\d+)\]$")
+# Indices de création de token dans les logs. Cas réel : l'ancien format pump.fun (« Create ») n'écrit
+# PAS la ligne « InitializeMint ». En cas de doute on télécharge la transaction (1 crédit) : c'est
+# extract_new_mints() qui décide ensuite, sur les vraies instructions.
+_CREATE_RE = re.compile(r"Instruction: (Create\w*|InitializeMint\d?|Initialize|InitializeV\d+)$")
 
 
 # ---------------------------------------------------------------------------
@@ -42,7 +46,7 @@ def classify_logs(logs: list[str] | None) -> set[str]:
         m = _INVOKE_RE.match(line)
         if m and m.group(2) == "1":
             top_level.add(m.group(1))
-        if "Instruction: InitializeMint" in line:
+        if _CREATE_RE.search(line):
             kinds.add("create")
     if SYSTEM_PROGRAM in top_level and top_level <= BENIGN_TOP_LEVEL:
         kinds.add("transfer")

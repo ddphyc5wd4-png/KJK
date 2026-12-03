@@ -79,3 +79,20 @@ def test_real_v1_trade_is_ignored_without_crash():
     assert classify_logs(tx["meta"]["logMessages"]) == set()
     assert fee_payer(tx)
     assert extract_new_mints(tx) == []
+
+
+def test_real_legacy_pump_create_without_initializemint_log():
+    """Bug réel : création pump.fun à l'ancien format (« Create ») sans ligne « InitializeMint »
+    dans les logs. Le tri rapide la laissait passer : la création n'était jamais vue par le RPC."""
+    tx = load_real("real_create_pump_legacy")
+    logs = tx["meta"]["logMessages"]
+    assert not any("InitializeMint" in line for line in logs)
+    assert "create" in classify_logs(logs)
+    assert extract_new_mints(tx) == ["A4GrPbosf6EYspS1boHT9sadvsRyxRQDE5GNtgsJMrin"]
+
+
+def test_swap_logs_still_ignored_with_ata_create_lines():
+    # Un swap crée souvent un compte de token : « Program log: Create » / « CreateIdempotent »
+    # SANS le préfixe « Instruction: ». Ce n'est pas une création de token.
+    logs = [*SWAP_LOGS, "Program log: Create", "Program log: CreateIdempotent", "Program log: Instruction: InitializeAccount3"]
+    assert classify_logs(logs) == set()

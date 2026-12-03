@@ -134,8 +134,18 @@
   Ethereum suivie en direct ; 429 du RPC public Robinhood sur des wallets très actifs, gérés par les
   nouvelles tentatives. `max_rps` de Robinhood baissé à 6.
 
+- **2026-12-03** — **Bug réel important** : le tri rapide des logs ne reconnaissait une création que
+  par la ligne « InitializeMint ». L'ancien format pump.fun (« Create », token classique + Metaplex)
+  ne l'écrit pas : ces créations n'étaient pas vues via le RPC (seulement via PumpPortal).
+  Le tri accepte maintenant `Instruction: Create…`, `InitializeMint`, `Initialize`, `InitializeV2`.
+  Vérifié sur toutes les vraies transactions de `tests/data/` (pas de faux positif sur les trades).
+- **2026-12-03** — Test « histoire réelle complète » : vrai financement ABNL41… → 9uEVsj…, puis vraie
+  création A4GrPb… par 9uEVsj… → alerte « nouveau wallet probable ». Test EVM complet de 6 min :
+  5 wallets neufs reliés (dont une chaîne à 2 sauts), 0 erreur.
+- Pas encore de vraie création letsbonk capturée pour les tests (aucune en 3 min d'écoute).
+
 ## État
-- 112 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
+- 115 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

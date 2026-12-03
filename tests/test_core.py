@@ -426,3 +426,23 @@ def test_single_funding_still_gives_normal_message():
         await drain(app)
     run(go())
     assert len(app.tg.sent) == 1 and "vient de financer un wallet neuf" in app.tg.sent[0]
+
+
+def test_full_real_story_funding_then_creation():
+    """Histoire 100 % réelle (décembre 2026) : ABNL41… envoie 2,06 SOL à 9uEVsj…, wallet neuf, qui
+    crée ensuite le token A4GrPb… (pump.fun, ancien format). Si ABNL41… est un dev suivi, le bot doit
+    relier 9uEVsj… et alerter « nouveau wallet probable » à la création."""
+    funding = load_real("real_funding_direct")
+    creation = load_real("real_create_pump_legacy")
+    funder, funded = "ABNL41SwMLVRaCq6okEWsWyvLwm56nazUNwMrTHgmuyf", "9uEVsjh48XYjRVTj4Vaf5grceGnjj5cYfax4BNRyLGR7"
+    rpc = FakeRPC(txs={"f": funding, "c": creation}, sig_counts={funded: 1})
+    app = make_app(rpc)
+    app.db.upsert_dev(funder, "Dev réel")
+    run(app.sync_watchers())
+    run(sol(app).on_wallet_logs(funder, logs("f", funding["meta"]["logMessages"])))
+    assert app.identity("solana", funded).root_dev == funder
+    run(sol(app).on_wallet_logs(funded, logs("c", creation["meta"]["logMessages"])))
+    alert = [m for m in app.tg.sent if "NOUVEAU TOKEN" in m]
+    assert len(alert) == 1
+    assert "A4GrPbosf6EYspS1boHT9sadvsRyxRQDE5GNtgsJMrin" in alert[0]
+    assert "Nouveau wallet probable de Dev réel" in alert[0] and "2,06 SOL" in alert[0]
