@@ -250,3 +250,26 @@ def test_unknown_config_key_is_refused(tmp_path):
     (tmp_path / "config.yaml").write_text("funding:\n  max_hop: 2\n")
     with pytest.raises(ValueError, match=r"funding\.max_hop"):
         load_settings(tmp_path)
+
+
+def test_send_alert_returns_message_id_and_edit_payload():
+    class H:
+        def __init__(self):
+            self.calls = []
+
+        async def post(self, url, json=None, timeout=None):
+            self.calls.append((url.rsplit("/", 1)[1], json))
+            return Resp(200, {"ok": True, "result": {"message_id": 777}})
+    h = H()
+    tg = Telegram("T", "1", h, dry_run=False)
+    mid = asyncio.run(tg.send_alert("<b>alerte</b>", buttons=[[("📋", "dev|W")]]))
+    assert mid == 777
+    assert asyncio.run(tg.edit(777, "<b>alerte complète</b>", buttons=[[("📋", "dev|W")]])) is True
+    method, payload = h.calls[-1]
+    assert method == "editMessageText" and payload["message_id"] == 777
+    assert payload["text"] == "<b>alerte complète</b>" and payload["reply_markup"]["inline_keyboard"]
+    # en dry-run : aucun envoi, aucune modification
+    tg2 = Telegram("T", "1", h, dry_run=True)
+    n = len(h.calls)
+    assert asyncio.run(tg2.send_alert("x")) is None and asyncio.run(tg2.edit(None, "y")) is False
+    assert len(h.calls) == n

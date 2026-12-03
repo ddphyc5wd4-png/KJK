@@ -96,6 +96,8 @@ class DiscoveryCfg:
 class AlertCfg:
     top_past_tokens: int = 5
     metadata_timeout_s: float = 4
+    # true = l'alerte part tout de suite, puis est complétée (description, liens) quand ils arrivent
+    instant: bool = True
     # Alarme Telegram si un flux temps réel reste coupé plus de N secondes (0 = jamais)
     stream_down_alarm_s: float = 300
     # Heure (de l'ordinateur) du récapitulatif quotidien sur Telegram ; -1 = désactivé

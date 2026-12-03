@@ -461,3 +461,43 @@ def test_pending_funding_notifications_are_sent_on_shutdown():
             t.cancel()
     run(go())
     assert len(app.tg.sent) == 1 and "wallet neuf" in app.tg.sent[0]
+
+
+def test_alert_is_instant_then_completed_with_metadata(monkeypatch):
+    """La vitesse compte : l'alerte part sans attendre les métadonnées (IPFS lent), puis est complétée."""
+    gate = asyncio.Event()
+
+    async def slow_fetch(http, uri, timeout):
+        await gate.wait()
+        return {"description": "Arrivée plus tard", "twitter": "https://x.com/lent"}
+    monkeypatch.setattr("devwatch.core.fetch_metadata", slow_fetch)
+    app = make_app()
+
+    async def go():
+        task = asyncio.create_task(sol(app).on_pumpportal_create(pumpportal_create(creator=DEV)))
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if app.tg.sent:
+                break
+        first = app.tg.sent[0]
+        assert "Super Chien" in first and "Arrivée plus tard" not in first   # partie AVANT les métadonnées
+        gate.set()
+        await task
+        await drain(app)
+    run(go())
+    assert len(app.tg.edits) == 1
+    assert "Arrivée plus tard" in app.tg.sent[0] and "https://x.com/lent" in app.tg.sent[0]
+    assert "Arrivée plus tard" in app.db.get_alert("solana", MINT)["message"]
+
+
+def test_no_edit_when_metadata_brings_nothing(monkeypatch):
+    async def empty(http, uri, timeout):
+        return {}
+    monkeypatch.setattr("devwatch.core.fetch_metadata", empty)
+    app = make_app()
+
+    async def go():
+        await sol(app).on_pumpportal_create(pumpportal_create(creator=DEV))
+        await drain(app)
+    run(go())
+    assert len(app.tg.sent) == 1 and app.tg.edits == []

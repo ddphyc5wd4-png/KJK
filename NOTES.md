@@ -144,8 +144,13 @@
   5 wallets neufs reliés (dont une chaîne à 2 sauts), 0 erreur.
 - Pas encore de vraie création letsbonk capturée pour les tests (aucune en 3 min d'écoute).
 
+- **2026-12-03** — **Alertes instantanées** (`alert.instant: true`) : l'alerte part sans attendre les
+  métadonnées (IPFS peut prendre plusieurs secondes), puis le message Telegram est complété
+  (`editMessageText`) avec la description et les liens. Les notifications de financement en attente
+  de regroupement sont envoyées à l'arrêt du bot.
+
 ## État
-- 115 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
+- 119 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

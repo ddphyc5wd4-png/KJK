@@ -34,6 +34,9 @@ ensuite l'historique de ces créateurs. Ceux qui ont au moins 2 tokens au-dessus
 `/decouvrir`. Pour qu'il propose les devs sans les ajouter, mets `auto_add: false`
 dans `config.yaml` (rubrique `discovery`).
 
+**Vitesse** : l'alerte part dès que la création est vue. La description et les liens du projet,
+souvent lents à charger, sont ajoutés quelques secondes plus tard en complétant le même message.
+
 **Lancement probable** : quand un dev suivi finance plusieurs wallets neufs d'un coup (souvent
 juste avant un lancement, pour acheter son propre token), tu reçois un seul message
 🚀 « lancement probable » au lieu d'un message par wallet.

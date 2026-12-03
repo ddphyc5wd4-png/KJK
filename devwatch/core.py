@@ -91,44 +91,38 @@ class DevWatch:
 
     # ------------------------------------------------------------ événements des chaînes
     async def on_creation(self, ident: Identity, info: TokenInfo, uri: str = ""):
-        """Un wallet surveillé vient de créer un token."""
+        """Un wallet surveillé vient de créer un token.
+        L'alerte part TOUT DE SUITE ; la description et les liens (souvent lents à charger depuis IPFS)
+        sont ajoutés ensuite en modifiant le message."""
         if not self.db.claim_alert(info.chain, info.token, info.creator, ident.root_dev, info.source):
             return  # déjà alerté (un autre flux a été plus rapide)
-        adapter = self.adapters.get(info.chain)
         timeout = self.s.alert.metadata_timeout_s
         meta_task = asyncio.create_task(fetch_metadata(self.http, uri, timeout)) if uri else None
         if self.sol_price is not None and info.mcap_native is not None and info.native == "SOL":
-            try:
-                price = await asyncio.wait_for(self.sol_price.get(), timeout)
+            try:   # prix du SOL : presque toujours déjà en mémoire
+                price = await asyncio.wait_for(self.sol_price.get(), min(timeout, 2))
             except asyncio.TimeoutError:
                 price = None
             if price:
                 info.mcap_usd = info.mcap_native * price
-        if meta_task:
-            meta = await meta_task
-            info.description = str(meta.get("description") or "")
-            info.links = extract_links(meta)
-            info.name = info.name or str(meta.get("name") or "")
-            info.symbol = info.symbol or str(meta.get("symbol") or "")
 
         dev = self.db.get_dev(ident.root_dev)
         self.db.upsert_dev_token(info.chain, ident.root_dev, info.token, info.name, info.symbol, time.time())
         if dev is not None and dev["stats_updated_at"]:
             recompute_dev_stats(self.db, ident.root_dev, self.s.stats.big_ath_usd)
             dev = self.db.get_dev(ident.root_dev)
-        past = self.db.dev_tokens(ident.root_dev)
-        text = format_creation_alert(
-            info, ident, dev, past, self.s.stats.big_ath_usd, self.s.alert.top_past_tokens,
-            adapter.label if adapter else info.chain, adapter.token_links(info.token) if adapter else [])
-        self.db.finish_alert(info.chain, info.token, info.name, info.symbol, text, info.mcap_usd,
-                             self.s.followup.track_days)
         log.info("ALERTE [%s] : %s (%s) créé par %s (dev %s, %d saut(s))",
                  info.chain, info.name, info.token, info.creator, ident.root_dev, ident.hops)
+
+        # Dev qui lance en série : alerte regroupée
         limit = self.s.alert.max_alerts_per_dev_per_hour
         if limit:
             n = self.db.count_dev_alerts_since(ident.root_dev, time.time() - 3600)
             if n > limit:
+                self.db.finish_alert(info.chain, info.token, info.name, info.symbol, "", info.mcap_usd, 0)
                 self.db.mute_alert(info.chain, info.token)
+                if meta_task:
+                    meta_task.cancel()
                 if n == limit + 1:
                     name = esc((dev["name"] if dev else "") or short(ident.root_dev))
                     await self.tg.send(
@@ -136,7 +130,38 @@ class DevWatch:
                         "créations de l'heure sont regroupées : tu les verras avec /recap.\n"
                         f"Dernier : {token_title(info.name, info.symbol)} <code>{esc(info.token)}</code>")
                 return
-        await self.tg.send(text, buttons=self.dev_buttons(ident.root_dev))
+
+        instant = self.s.alert.instant
+        if meta_task and not instant:
+            self._apply_metadata(info, await meta_task)
+            meta_task = None
+        text = self._alert_text(info, ident, dev)
+        self.db.finish_alert(info.chain, info.token, info.name, info.symbol, text, info.mcap_usd,
+                             self.s.followup.track_days)
+        buttons = self.dev_buttons(ident.root_dev)
+        msg_id = await self.tg.send_alert(text, buttons=buttons)
+        if meta_task:
+            before = (info.description, dict(info.links), info.name, info.symbol)
+            self._apply_metadata(info, await meta_task)
+            if (info.description, info.links, info.name, info.symbol) != before:
+                text = self._alert_text(info, ident, dev)
+                self.db.finish_alert(info.chain, info.token, info.name, info.symbol, text, info.mcap_usd,
+                                     self.s.followup.track_days)
+                await self.tg.edit(msg_id, text, buttons=buttons)
+
+    @staticmethod
+    def _apply_metadata(info: TokenInfo, meta: dict):
+        info.description = str(meta.get("description") or "")
+        info.links = extract_links(meta)
+        info.name = info.name or str(meta.get("name") or "")
+        info.symbol = info.symbol or str(meta.get("symbol") or "")
+
+    def _alert_text(self, info: TokenInfo, ident: Identity, dev) -> str:
+        adapter = self.adapters.get(info.chain)
+        return format_creation_alert(
+            info, ident, dev, self.db.dev_tokens(ident.root_dev), self.s.stats.big_ath_usd,
+            self.s.alert.top_past_tokens, adapter.label if adapter else info.chain,
+            adapter.token_links(info.token) if adapter else [])
 
     @staticmethod
     def dev_buttons(wallet: str):

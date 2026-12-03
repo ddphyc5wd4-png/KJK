@@ -124,7 +124,10 @@ discovery:
 alert:
   # Nombre de meilleurs tokens passés du dev affichés dans l'alerte
   top_past_tokens: 5
-  # Délai max pour lire les métadonnées du token (description, liens) avant d'envoyer l'alerte
+  # true = l'alerte part TOUT DE SUITE, puis le message est complété (description, liens du projet)
+  # dès qu'ils arrivent. false = on attend ces infos avant d'envoyer (jusqu'à metadata_timeout_s).
+  instant: true
+  # Délai max pour lire les métadonnées du token (description, liens)
   metadata_timeout_s: 4
   # Alarme Telegram si un flux temps réel (Solana, PumpPortal, RPC EVM) reste coupé plus de
   # N secondes, puis message quand il revient. 0 = jamais.

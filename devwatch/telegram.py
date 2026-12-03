@@ -67,7 +67,7 @@ class Telegram:
             why = "DRY-RUN" if self.dry_run else ("PAUSE" if self.paused else "TELEGRAM NON CONFIGURÉ")
             log.info("[%s] Alerte non envoyée :\n%s", why, text)
             return False
-        ok = await self._send_long(text, buttons)
+        ok = bool(await self._send_long(text, buttons))
         if not ok and self.db is not None:
             self.db.outbox_add(text)
             log.warning("Message mis en file d'attente, il sera renvoyé dès que Telegram répondra")
@@ -78,15 +78,46 @@ class Telegram:
         if not self.configured:
             log.info("Réponse : %s", text)
             return False
-        return await self._send_long(text, buttons)
+        return bool(await self._send_long(text, buttons))
 
-    async def _send_long(self, text: str, buttons: Buttons | None = None) -> bool:
-        ok = True
+    async def _send_long(self, text: str, buttons: Buttons | None = None):
+        """Envoie (en plusieurs morceaux si besoin). Retourne le numéro du dernier message, ou False."""
+        result = True
         parts = split_message(text)
         for i, part in enumerate(parts):
             last = i == len(parts) - 1
-            ok = await self._send_message(part, buttons=buttons if last else None) and ok
-        return ok
+            r = await self._send_message(part, buttons=buttons if last else None)
+            result = r if (r and result) else False
+        return result
+
+    async def send_alert(self, text: str, buttons: Buttons | None = None) -> int | None:
+        """Comme send(), mais retourne le numéro du message envoyé (pour le compléter ensuite)."""
+        if self.dry_run or not self.configured or self.paused:
+            await self.send(text, buttons=buttons)
+            return None
+        r = await self._send_long(text, buttons)
+        if not r:
+            if self.db is not None:
+                self.db.outbox_add(text)
+            return None
+        return r if isinstance(r, int) and r is not True else None
+
+    async def edit(self, message_id: int | None, text: str, buttons: Buttons | None = None) -> bool:
+        """Remplace le texte d'un message déjà envoyé (alerte complétée avec la description, les liens…)."""
+        if message_id is None or self.dry_run or not self.configured:
+            log.info("[%s] Alerte complétée :\n%s", "DRY-RUN" if self.dry_run else "NON ENVOYÉE", text)
+            return False
+        payload = {"chat_id": self.chat_id, "message_id": message_id, "text": split_message(text)[0],
+                   "parse_mode": "HTML", "disable_web_page_preview": True}
+        if buttons:
+            payload["reply_markup"] = {"inline_keyboard": [
+                [{"text": label, "callback_data": data[:64]} for label, data in row] for row in buttons]}
+        try:
+            r = await self.http.post(f"{self.base}/editMessageText", json=payload, timeout=15)
+            return r.status_code == 200
+        except httpx.HTTPError as e:
+            log.info("Impossible de compléter le message : %s", e)
+            return False
 
     async def _send_message(self, text: str, parse_mode: str | None = "HTML",
                             buttons: Buttons | None = None) -> bool:
@@ -105,7 +136,10 @@ class Telegram:
                     continue
                 if r.status_code == 200:
                     self.sent_count += 1
-                    return True
+                    try:   # numéro du message (pour pouvoir le compléter ensuite)
+                        return int(r.json()["result"]["message_id"]) or True
+                    except Exception:
+                        return True
                 if r.status_code == 400 and parse_mode:
                     # HTML refusé (balise mal formée…) : on renvoie le même texte sans mise en forme
                     log.warning("Telegram refuse le HTML (%s) : envoi en texte brut", r.text[:200])

@@ -10,6 +10,7 @@ class FakeTelegram:
         self.sent: list[str] = []
         self.replies: list[str] = []
         self.buttons: list = []
+        self.edits: list = []
         self.paused = False
 
     async def send(self, text, force=False, buttons=None):
@@ -19,6 +20,15 @@ class FakeTelegram:
 
     async def reply(self, text, buttons=None):
         self.replies.append(text)
+        return True
+
+    async def send_alert(self, text, buttons=None):
+        await self.send(text, buttons=buttons)
+        return len(self.sent)          # « numéro » du message
+
+    async def edit(self, message_id, text, buttons=None):
+        self.edits.append((message_id, text))
+        self.sent[message_id - 1] = text    # le message affiché est remplacé
         return True
 
 
