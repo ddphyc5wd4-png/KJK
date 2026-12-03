@@ -181,8 +181,13 @@
   **découverte en direct** : à la 3e migration en 30 j d'un créateur non suivi, analyse (plafond
   10/jour), ajouté s'il n'est pas un robot. Test réel 4 min : 6 migrations reçues, 5 confirmées.
 
+- **2026-12-03** — Petites améliorations : `/silence <wallet> [heures]` (dev surveillé mais muet, ses
+  alertes vont dans le récap ; proposé aussi à la place de « ne plus suivre ») ; ligne « Dernier token »
+  dans l'alerte ; lien Jupiter (acheter) ; projection mensuelle des crédits Helius dans `/status` ;
+  sauvegarde quotidienne de la base dans `data/backups/` (7 gardées).
+
 ## État
-- 121 tests automatiques OK (Solana uniquement), `ruff` propre, couverture ~77 % (dont des données réelles Solana dans `tests/data/`).
+- 125 tests automatiques OK (Solana uniquement), `ruff` propre, couverture ~77 % (dont des données réelles Solana dans `tests/data/`).
 - Testé en direct : financements et créations Solana (pump.fun, letsbonk), PumpPortal, créateur déclaré, `/qui`.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

@@ -115,6 +115,15 @@ class DevWatch:
         log.info("ALERTE [%s] : %s (%s) créé par %s (dev %s, %d saut(s))",
                  info.chain, info.name, info.token, info.creator, ident.root_dev, ident.hops)
 
+        # Dev mis en silence par toi (/silence) : alerte gardée pour le récap, pas envoyée
+        if self.is_silenced(ident.root_dev):
+            self.db.finish_alert(info.chain, info.token, info.name, info.symbol, "", info.mcap_usd, 0)
+            self.db.mute_alert(info.chain, info.token)
+            if meta_task:
+                meta_task.cancel()
+            log.info("Alerte non envoyée : dev %s en silence", ident.root_dev)
+            return
+
         # Dev qui lance en série : alerte regroupée
         limit = self.s.alert.max_alerts_per_dev_per_hour
         if limit:
@@ -174,6 +183,10 @@ class DevWatch:
         score, reasons = dev_score(self.db.get_dev(wallet), perf, self.s.stats.big_ath_usd)
         return score, reasons, perf
 
+    def is_silenced(self, wallet: str) -> bool:
+        until = self.db.kv_get(f"silence:{wallet}")
+        return bool(until) and float(until) > time.time()
+
     @staticmethod
     def dev_buttons(wallet: str):
         return [[("📋 Fiche du dev", f"dev|{wallet}"), ("📊 Historique", f"stats|{wallet}")],
@@ -210,7 +223,7 @@ class DevWatch:
                  chain, dest, parent.wallet, amount, adapter.native, parent.root_dev, hops)
         self.refresh_watched()
         await adapter.watch(dest)
-        if f.notify_new_link:
+        if f.notify_new_link and not self.is_silenced(parent.root_dev):
             # Les financements d'un même dev sont regroupés sur une courte fenêtre : financer
             # plusieurs wallets neufs d'un coup annonce souvent un lancement (achats « bundle »).
             key = (chain, parent.root_dev)
@@ -282,6 +295,14 @@ class DevWatch:
     async def housekeeping(self):
         while True:
             await asyncio.sleep(3600)
+            day = time.strftime("%Y-%m-%d")
+            if self.s.db_path and self.db.kv_get("backup:last") != day:
+                try:
+                    dest = self.db.backup_to(Path(self.s.base_dir) / self.s.data_dir / "backups")
+                    self.db.kv_set("backup:last", day)
+                    log.info("Sauvegarde de la base : %s", dest)
+                except Exception:
+                    log.exception("Sauvegarde de la base")
             self.db.purge_graduations(time.time() - 90 * 86400)
             expired = self.db.purge_expired_links()
             if expired:
@@ -615,7 +636,8 @@ class DevWatch:
                 return "Ce wallet n'est plus suivi."
             dev = self.db.get_dev(args[0])
             return (f"Ne plus suivre <b>{esc(dev['name'] or short(dev['wallet']))}</b> "
-                    f"et ses wallets reliés ?", [[("✅ Oui, ne plus le suivre", f"deldev|{dev['wallet']}")]])
+                    f"et ses wallets reliés ?", [[("✅ Oui, ne plus le suivre", f"deldev|{dev['wallet']}")],
+                                                 [("🔕 Plutôt le mettre en silence 24 h", f"silence|{dev['wallet']}")]])
         if cmd == "/deldev":
             if not args:
                 return "Usage : /deldev &lt;wallet&gt;"
@@ -648,6 +670,21 @@ class DevWatch:
                 return "Recherche indisponible."
             self.spawn(self._who_and_report(normalize_address(args[0])))
             return "🔍 Je cherche qui a lancé ce token (jusqu'à quelques minutes)…"
+        if cmd == "/silence":
+            if not args or address_family(args[0]) is None or self.db.get_dev(args[0]) is None:
+                return "Usage : /silence &lt;wallet d'un dev suivi&gt; [heures, 24 par défaut ; 0 = réactiver]"
+            try:
+                hours = float(args[1]) if len(args) > 1 else 24
+            except ValueError:
+                return "Le nombre d'heures doit être un nombre, par exemple /silence &lt;wallet&gt; 12"
+            dev = self.db.get_dev(args[0])
+            name = esc(dev["name"] or short(dev["wallet"]))
+            if hours <= 0:
+                self.db.kv_set(f"silence:{dev['wallet']}", "0")
+                return f"🔔 Alertes de {name} réactivées."
+            self.db.kv_set(f"silence:{dev['wallet']}", str(time.time() + hours * 3600))
+            return (f"🔕 {name} en silence pendant {num(hours, 0)} h : il reste surveillé, ses créations "
+                    f"iront dans /recap. Pour réactiver : /silence {esc(dev['wallet'])} 0")
         if cmd == "/export":
             return self.export_devs()
         if cmd == "/semaine":
@@ -724,6 +761,7 @@ HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
 /recap — récapitulatif des dernières 24 h
 /semaine — bilan de la semaine : meilleures alertes, classement des devs, suggestions
 /qui &lt;token&gt; — qui a lancé ce token ? bon dev ou pas ? (avec bouton pour le suivre)
+/silence &lt;wallet&gt; [heures] — couper les alertes d'un dev un moment (il reste surveillé)
 /export — ta liste de devs au format devs.yaml (sauvegarde)
 /liens — derniers nouveaux wallets détectés
 /suivi — tokens alertés en cours de suivi

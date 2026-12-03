@@ -146,6 +146,12 @@ def format_creation_alert(t: TokenInfo, ident: Identity, dev, past_tokens: list,
             f"Historique : {dev['tokens_created'] or 0} tokens trouvés, "
             f"{dev['tokens_big'] or 0} au-dessus de {money(big_ath)} d'ATH")
         lines.append(f"Moyenne des ATH : {money(dev['avg_ath_usd'])} | Meilleur : {money(dev['max_ath_usd'])}")
+    previous = sorted((p for p in past_tokens if p["token"] != t.token and p["created_at"]),
+                      key=lambda p: -p["created_at"])
+    if previous:
+        p = previous[0]
+        lines.append(f"Dernier token : {esc(p['symbol'] or p['name'] or short(p['token']))} "
+                     f"(ATH {money(p['ath_usd'])}, il y a {ago(p['created_at'], now)})")
     best = [p for p in past_tokens if p["ath_usd"] and p["token"] != t.token][:top_n]
     if best:
         lines.append("Meilleurs tokens passés : " + ", ".join(

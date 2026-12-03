@@ -435,6 +435,25 @@ class Database:
         self.kv_set(key, str(total))
         return total
 
+    def credits_daily_average(self, days: int = 7, provider: str = "helius") -> float:
+        """Moyenne des crédits par jour sur les `days` derniers jours où des crédits ont été comptés."""
+        rows = [int(r["value"]) for r in self.conn.execute(
+            "SELECT value FROM kv WHERE key LIKE ? ORDER BY key DESC LIMIT ?", (f"credits:{provider}:%", days))]
+        return sum(rows) / len(rows) if rows else 0.0
+
+    def backup_to(self, folder: str | Path, keep: int = 7) -> Path:
+        """Copie de sécurité de la base (une par jour), on garde les `keep` plus récentes."""
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = folder / f"devwatch-{datetime.now().strftime('%Y-%m-%d')}.db"
+        out = sqlite3.connect(str(dest))
+        with out:
+            self.conn.backup(out)
+        out.close()
+        for old in sorted(folder.glob("devwatch-*.db"))[:-keep]:
+            old.unlink()
+        return dest
+
     def credits_today(self, provider: str = "helius") -> int:
         key = f"credits:{provider}:" + datetime.now(timezone.utc).strftime("%Y-%m-%d")
         return int(self.kv_get(key, "0"))

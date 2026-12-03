@@ -94,6 +94,11 @@ class SolanaAdapter(ChainAdapter):
             s += f", crédits Helius aujourd'hui : {self.core.db.credits_today()}"
             if self.rpc.max_credits_per_day:
                 s += f" / {self.rpc.max_credits_per_day}"
+            avg = self.core.db.credits_daily_average(7)
+            if avg:
+                month = avg * 30
+                warn = " ⚠️ au-dessus de l'offre gratuite (1 M)" if month > 1_000_000 else ""
+                s += f" ; au rythme des 7 derniers jours : ~{month / 1000:.0f} k crédits/mois{warn}"
         else:
             s += " (RPC public : limité)"
         return s
@@ -376,7 +381,8 @@ class SolanaAdapter(ChainAdapter):
     def token_links(self, token: str) -> list[tuple[str, str]]:
         links = [("DexScreener", f"https://dexscreener.com/solana/{token}"),
                  ("GMGN", f"https://gmgn.ai/sol/token/{token}"),
-                 ("Solscan", f"https://solscan.io/token/{token}")]
+                 ("Solscan", f"https://solscan.io/token/{token}"),
+                 ("Jupiter (acheter)", f"https://jup.ag/swap/SOL-{token}")]
         if token.endswith("pump"):
             links.append(("pump.fun", f"https://pump.fun/coin/{token}"))
         return links
