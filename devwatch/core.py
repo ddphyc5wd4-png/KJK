@@ -395,6 +395,10 @@ class DevWatch:
             if not args or address_family(args[0]) is None:
                 return "Usage : /stats &lt;wallet&gt;"
             wallet = normalize_address(args[0])
+            if address_family(wallet) == "evm":
+                return ("L'historique des devs n'est pas encore disponible sur Ethereum / Robinhood Chain "
+                        "(il n'existe pas de source gratuite fiable pour lister les tokens d'un wallet). "
+                        "Le dev reste bien surveillé en direct.")
             if self.gecko is None or not self.adapters_for(wallet):
                 return "Historique indisponible pour cette adresse (chaîne non active)."
             if wallet in self._stats_running:

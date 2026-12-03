@@ -376,3 +376,8 @@ def test_alert_has_buttons_and_delete_needs_confirmation():
     assert app.db.get_dev(DEV) is not None                     # rien supprimé sans confirmation
     assert "Supprimé" in run(app.handle_command("/deldev", [DEV]))
     assert "carte" not in run(app.handle_command("/dev", [DEV]))
+
+
+def test_stats_on_evm_explains_limitation():
+    app = make_app()
+    assert "pas encore disponible" in run(app.handle_command("/stats", [EVM_DEV]))

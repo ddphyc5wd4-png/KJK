@@ -157,7 +157,17 @@ TELEGRAM_CHAT_ID=ton_chat_id
 Ce fichier n'est jamais envoyé sur git (il est dans `.gitignore`). Le bot
 ignore tout message qui ne vient pas de ton chat ID.
 
-### 6. Vérifier Telegram
+### 6. Tout vérifier d'un coup
+
+```bash
+.venv/bin/python -m devwatch check
+```
+
+La commande vérifie le fichier `.env`, ta liste de devs, le bot Telegram (et s'il a le droit
+de t'écrire), la clé Helius, PumpPortal et l'accès à chaque chaîne. Chaque ligne affiche
+✅, ⚠️ ou ❌, avec ce qu'il faut faire en cas de problème.
+
+### 6 bis. Vérifier Telegram
 
 ```bash
 .venv/bin/python -m devwatch test-alert
@@ -209,6 +219,11 @@ mets `dry_run: false`.
 ```
 
 Pour arrêter : `Ctrl + C`.
+
+### Boutons sous les alertes
+
+Chaque alerte a trois boutons : **📋 Fiche du dev**, **📊 Historique** (lance le calcul) et
+**🔕 Ne plus suivre ce dev**. Ce dernier demande une confirmation, pour éviter les erreurs de clic.
 
 ### Commandes Telegram
 
@@ -272,6 +287,25 @@ tail -f data/devwatch.log
 
 ⚠️ Un MacBook **écran fermé** et sur batterie se met en veille quand même.
 Laisse-le ouvert et branché, ou branché à un écran externe.
+
+## Plus tard : sur un VPS avec Docker
+
+Un `Dockerfile` est fourni (**pas encore testé** : Docker n'était pas disponible pour
+l'essayer). Sur le serveur, dans le dossier du projet (avec ton `.env`) :
+
+```bash
+docker build -t devwatch .
+```
+
+```bash
+docker run -d --name devwatch --restart unless-stopped --env-file .env -v "$(pwd)/data:/app/data" -v "$(pwd)/config.yaml:/app/config.yaml" -v "$(pwd)/devs.yaml:/app/devs.yaml" devwatch
+```
+
+Pour voir ce qu'il fait :
+
+```bash
+docker logs -f devwatch
+```
 
 ## Tests automatiques
 
