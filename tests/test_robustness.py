@@ -228,3 +228,26 @@ def test_evm_new_wallet_creating_before_next_poll_is_caught():
         await drain(app)
     asyncio.run(go())
     assert any("$FAST" in m and "Nouveau wallet probable de Bob" in m for m in app.tg.sent)
+
+
+# ---------------------------------------------------------------- commande check
+
+def test_check_local_reports(tmp_path):
+    from devwatch.check import FAIL, OK, WARN, check_local, print_report
+    from devwatch.config import load_settings
+    (tmp_path / "devs.yaml").write_text('devs:\n  - wallet: "pasbon"\n  - wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"\n')
+    s = load_settings(tmp_path)
+    res = {r.what: r for r in check_local(s)}
+    assert res[".env"].status == FAIL
+    assert res["devs.yaml"].status == FAIL and "pasbon" in res["devs.yaml"].detail
+    assert res["Devs suivis"].status == OK and "1 dans" in res["Devs suivis"].detail
+    assert res["Mode"].status == WARN
+    assert print_report(list(res.values())) == 1
+
+
+def test_unknown_config_key_is_refused(tmp_path):
+    import pytest
+    from devwatch.config import load_settings
+    (tmp_path / "config.yaml").write_text("funding:\n  max_hop: 2\n")
+    with pytest.raises(ValueError, match="funding.max_hop"):
+        load_settings(tmp_path)

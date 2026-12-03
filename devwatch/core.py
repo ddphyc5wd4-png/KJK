@@ -123,6 +123,18 @@ class DevWatch:
                              self.s.followup.track_days)
         log.info("ALERTE [%s] : %s (%s) créé par %s (dev %s, %d saut(s))",
                  info.chain, info.name, info.token, info.creator, ident.root_dev, ident.hops)
+        limit = self.s.alert.max_alerts_per_dev_per_hour
+        if limit:
+            n = self.db.count_dev_alerts_since(ident.root_dev, time.time() - 3600)
+            if n > limit:
+                self.db.mute_alert(info.chain, info.token)
+                if n == limit + 1:
+                    name = esc((dev["name"] if dev else "") or short(ident.root_dev))
+                    await self.tg.send(
+                        f"🔁 <b>{name}</b> lance des tokens en série ({n} en 1 h). Ses prochaines "
+                        "créations de l'heure sont regroupées : tu les verras avec /recap.\n"
+                        f"Dernier : {token_title(info.name, info.symbol)} <code>{esc(info.token)}</code>")
+                return
         await self.tg.send(text)
 
     async def on_funding(self, chain: str, parent_wallet: str, dest: str, amount: float, tx_id: str):
@@ -214,6 +226,9 @@ class DevWatch:
         lines = ["📋 <b>Récap des dernières 24 h</b>", ""]
         if alerts:
             lines.append(f"🚨 <b>{len(alerts)} alerte(s)</b>")
+            muted = sum(1 for r in alerts if r["muted"])
+            if muted:
+                lines.append(f"(dont {muted} regroupée(s) : devs qui lancent en série)")
             for r in alerts:
                 dev = self.db.get_dev(r["root_dev"])
                 mult = (r["last_mcap_usd"] / r["ref_mcap_usd"]

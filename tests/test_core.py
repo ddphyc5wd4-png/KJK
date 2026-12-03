@@ -342,3 +342,21 @@ def test_metaplex_metadata_parsing():
     raw = b"\x04" + b"\x01" * 64 + s("Chien Bonk", 32) + s("CBONK", 10) + s("https://x.y/m.json", 200)
     assert parse_metaplex_metadata(base64.b64encode(raw).decode()) == {
         "name": "Chien Bonk", "symbol": "CBONK", "uri": "https://x.y/m.json"}
+
+
+def test_serial_launcher_alerts_are_grouped():
+    app = make_app()
+    app.s.alert.max_alerts_per_dev_per_hour = 2
+
+    async def go():
+        for i in range(5):
+            m = f"Serie{'ABCDE'[i]}ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZpump"
+            await sol(app).on_pumpportal_create(pumpportal_create(creator=DEV, mint=m, name=f"Serie {i}"))
+            await drain(app)
+    run(go())
+    alerts = [m for m in app.tg.sent if "NOUVEAU TOKEN" in m]
+    assert len(alerts) == 2
+    assert sum("lance des tokens en série" in m for m in app.tg.sent) == 1
+    assert app.db.count("alerts") == 5
+    assert "regroupée" in app.daily_recap() and "Serie 4" in app.daily_recap()
+    assert len(app.db.tracked_alerts()) == 2          # les alertes regroupées ne sont pas suivies

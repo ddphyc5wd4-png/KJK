@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devs(
@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS alerts(
     dev_initial REAL,
     dev_last REAL,
     dev_sell_level REAL NOT NULL DEFAULT 0,
+    muted INTEGER NOT NULL DEFAULT 0,      -- alerte regroupée (dev qui lance en série)
     PRIMARY KEY (chain, token)
 );
 CREATE TABLE IF NOT EXISTS outbox(
@@ -144,6 +145,12 @@ class Database:
             version = int(r[0]) if r else (1 if "devs" in tables else 0)
         if version == 1:
             self._migrate_v1_to_v2()
+            version = 2
+        if version == 2:
+            # v2 -> v3 : colonne "muted" pour les alertes regroupées (si elle n'existe pas déjà)
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(alerts)")}
+            if cols and "muted" not in cols:
+                self.conn.execute("ALTER TABLE alerts ADD COLUMN muted INTEGER NOT NULL DEFAULT 0")
         self.conn.executescript(SCHEMA)
         self.conn.execute("INSERT INTO kv(key, value) VALUES('schema_version', ?) "
                           "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(SCHEMA_VERSION),))
@@ -339,6 +346,15 @@ class Database:
 
     def alerts_since(self, ts: float) -> list[sqlite3.Row]:
         return list(self.conn.execute("SELECT * FROM alerts WHERE created_at >= ? ORDER BY created_at", (ts,)))
+
+    def count_dev_alerts_since(self, root_dev: str, ts: float) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM alerts WHERE root_dev=? AND created_at >= ?",
+                                 (normalize_address(root_dev), ts)).fetchone()[0]
+
+    def mute_alert(self, chain: str, token: str):
+        self.conn.execute("UPDATE alerts SET muted=1, track_until=NULL WHERE chain=? AND token=?",
+                          (chain, normalize_address(token)))
+        self.conn.commit()
 
     def alerts_of_dev(self, root_dev: str, limit: int = 10) -> list[sqlite3.Row]:
         return list(self.conn.execute(

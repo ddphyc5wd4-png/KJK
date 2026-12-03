@@ -115,4 +115,26 @@ def test_migration_from_v1(tmp_path):
     assert d.dev_tokens(DEV)[0]["token"] == "m1"
     assert d.watched(CHAINS)[("solana", NEW)].amount == 2.5
     assert d.claim_alert("solana", "m2", NEW, DEV, "x") is False
-    assert d.kv_get("schema_version") == "2"
+    assert d.kv_get("schema_version") == "3"
+
+
+def test_migration_v2_to_v3(tmp_path):
+    """Une base v2 (sans la colonne 'muted') est complétée sans perte."""
+    path = tmp_path / "v2.db"
+    c = sqlite3.connect(path)
+    c.executescript("""
+        CREATE TABLE alerts(chain TEXT NOT NULL DEFAULT 'solana', token TEXT NOT NULL, creator TEXT NOT NULL,
+          root_dev TEXT NOT NULL, source TEXT NOT NULL, created_at REAL NOT NULL, name TEXT NOT NULL DEFAULT '',
+          symbol TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', track_until REAL, ref_mcap_usd REAL,
+          peak_mcap_usd REAL, last_mcap_usd REAL, last_multiple REAL NOT NULL DEFAULT 0,
+          collapsed INTEGER NOT NULL DEFAULT 0, dev_initial REAL, dev_last REAL,
+          dev_sell_level REAL NOT NULL DEFAULT 0, PRIMARY KEY (chain, token));
+        CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO kv VALUES('schema_version', '2');
+    """)
+    c.execute("INSERT INTO alerts(token, creator, root_dev, source, created_at) VALUES('t1','c','d','x',1)")
+    c.commit()
+    c.close()
+    d = Database(path)
+    assert d.get_alert("solana", "t1")["muted"] == 0
+    assert d.kv_get("schema_version") == "3"

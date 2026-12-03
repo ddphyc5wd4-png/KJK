@@ -161,9 +161,18 @@ def main(argv=None):
     st = sub.add_parser("stats", help="calculer l'historique (tokens + ATH) des devs suivis")
     st.add_argument("wallet", nargs="?", help="un seul wallet (sinon tous)")
     sub.add_parser("test-alert", help="envoyer une alerte de test sur Telegram")
+    sub.add_parser("check", help="vérifier l'installation (clés, Telegram, accès aux chaînes)")
     args = p.parse_args(argv)
 
-    s = load_settings(args.dir)
+    try:
+        s = load_settings(args.dir)
+    except Exception as e:  # noqa: BLE001 — message clair plutôt qu'une erreur Python
+        print(f"❌ config.yaml : {e}")
+        print("   Vérifie l'orthographe et l'indentation (des espaces, pas de tabulations).")
+        sys.exit(1)
+    if args.cmd == "check":
+        from .check import print_report, run_checks
+        sys.exit(print_report(asyncio.run(run_checks(s))))
     setup_logging(s)
     if args.cmd == "stats":
         asyncio.run(cmd_stats(s, args.wallet))
