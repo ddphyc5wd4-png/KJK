@@ -133,7 +133,7 @@ class SolanaAdapter(ChainAdapter):
                     mint, msg.get("signature"))
         try:
             tx = await self.rpc.get_transaction(msg.get("signature") or "")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.warning("Impossible de relire la transaction %s : %s", msg.get("signature"), e)
             return None
         mints = [m for m in extract_new_mints(tx or {}) if m not in QUOTE_MINTS]
@@ -185,7 +185,7 @@ class SolanaAdapter(ChainAdapter):
                 await self.check_declared_creators_once()
             except CreditBudgetExceeded as e:
                 await self.core.warn_budget(self.name, str(e))
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log.info("Vérification des créateurs déclarés : %s", e)
 
     # ---------------------------------------------------- transactions des wallets suivis
@@ -233,7 +233,7 @@ class SolanaAdapter(ChainAdapter):
         try:
             res = await self.rpc.call("getMultipleAccounts", [[mint, metaplex_metadata_address(mint)],
                                                               {"encoding": "jsonParsed"}])
-            values = list((res or {}).get("value") or []) + [None, None]
+            values = [*list((res or {}).get("value") or []), None, None]
             mint_acc, meta_acc = values[0], values[1]
             data = (mint_acc or {}).get("data")
             if isinstance(data, dict):
@@ -247,7 +247,7 @@ class SolanaAdapter(ChainAdapter):
                     return parsed
         except CreditBudgetExceeded:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.info("Métadonnées de %s illisibles sur la chaîne : %s", mint, e)
         try:
             asset = await self.rpc.get_asset(mint) or {}
@@ -257,7 +257,7 @@ class SolanaAdapter(ChainAdapter):
                     "uri": content.get("json_uri") or ""}
         except CreditBudgetExceeded:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.info("getAsset %s : %s", mint, e)
         return {}
 

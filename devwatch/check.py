@@ -67,7 +67,7 @@ async def check_solana(http, s: Settings) -> list[Result]:
         try:
             await _rpc(http, f"https://mainnet.helius-rpc.com/?api-key={s.helius_api_key}", "getHealth")
             out.append(Result(OK, "Helius", "clé valide"))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             out.append(Result(FAIL, "Helius", f"clé refusée ou service injoignable ({e}). Vérifie HELIUS_API_KEY."))
     else:
         out.append(Result(WARN, "Helius", "pas de clé : le RPC public sera utilisé (lent, limité). "
@@ -75,7 +75,7 @@ async def check_solana(http, s: Settings) -> list[Result]:
         try:
             await _rpc(http, "https://api.mainnet-beta.solana.com", "getSlot")
             out.append(Result(OK, "RPC public Solana", "joignable"))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             out.append(Result(FAIL, "RPC public Solana", f"injoignable : {e}"))
     if s.chains.solana.pumpportal:
         try:
@@ -83,7 +83,7 @@ async def check_solana(http, s: Settings) -> list[Result]:
                 await ws.send(json.dumps({"method": "subscribeNewToken"}))
                 await asyncio.wait_for(ws.recv(), 10)
             out.append(Result(OK, "PumpPortal", "flux des créations pump.fun reçu"))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             out.append(Result(FAIL, "PumpPortal", f"injoignable : {e}"))
     return out
 
@@ -101,7 +101,7 @@ async def check_evm(http, s: Settings) -> list[Result]:
                                                     f"{info.chain_id} : mauvaise adresse dans config.yaml ?"))
             else:
                 out.append(Result(OK, info.label, "RPC joignable"))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             out.append(Result(FAIL, info.label, f"RPC injoignable ({e}). Change rpc_url ou mets enabled: false."))
     return out
 

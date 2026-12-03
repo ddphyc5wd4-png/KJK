@@ -220,7 +220,7 @@ class DevWatch:
             await asyncio.sleep(every_s)
             try:
                 await self.check_streams_once()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("Surveillance des flux")
 
     def daily_recap(self, now: float | None = None) -> str:
@@ -269,7 +269,7 @@ class DevWatch:
             await asyncio.sleep(target - now)
             try:
                 await self.tg.send(self.daily_recap(), force=True)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("Récap quotidien")
 
     def dev_card(self, wallet: str) -> str:
@@ -340,7 +340,7 @@ class DevWatch:
                 await refresh_recent_aths(self.db, self.gecko, self.gecko_networks,
                                           st.refresh_ath_max_age_days, st.big_ath_usd,
                                           st.refresh_ath_max_tokens)
-            except Exception:  # noqa: BLE001 — ne jamais arrêter le bot pour ça
+            except Exception:
                 log.exception("Mise à jour des ATH")
             await asyncio.sleep(st.refresh_ath_every_hours * 3600)
 
@@ -362,7 +362,7 @@ class DevWatch:
                 lines.append("Meilleurs : " + ", ".join(
                     f"{esc(r['symbol'] or short(r['token']))} ({money(r['ath_usd'])})" for r in best))
             await self.tg.reply("\n".join(lines))
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.exception("Historique de %s", wallet)
             await self.tg.reply(f"❌ Historique de {esc(short(wallet))} impossible : {esc(e)}")
         finally:
@@ -372,7 +372,7 @@ class DevWatch:
         try:
             found = await self.discovery.run_once()
             await self.tg.reply(f"🔎 Découverte terminée : {len(found)} nouveau(x) bon(s) dev(s).")
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.exception("Découverte")
             await self.tg.reply(f"❌ Découverte interrompue : {esc(e)}")
 
@@ -474,7 +474,7 @@ class DevWatch:
                            + (f" (×{num(mult, 1)})" if mult else ""))
             return "\n".join(out)
         if cmd == "/status":
-            lines = [f"<b>Statut</b>",
+            lines = ["<b>Statut</b>",
                      f"Mode : {'DRY-RUN (alertes dans le log)' if self.s.dry_run else 'réel'}"
                      f"{' — EN PAUSE' if self.tg.paused else ''}",
                      f"Devs suivis : {self.db.count('devs')} | wallets reliés : {self.db.count('wallet_links')}",

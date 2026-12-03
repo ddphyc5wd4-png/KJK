@@ -140,7 +140,7 @@ class Telegram:
             await asyncio.sleep(every_s)
             try:
                 await self.flush_outbox_once()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("File d'attente Telegram")
 
     def is_authorized(self, update: dict) -> bool:
@@ -165,7 +165,7 @@ class Telegram:
                     await self._dispatch(upd, handler)
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 log.warning("Lecture des commandes Telegram : %s", e)
                 await asyncio.sleep(5)
 
@@ -188,7 +188,7 @@ class Telegram:
             cmd, args = parts[0].split("@")[0].lower(), parts[1:]
         try:
             answer = await handler(cmd, args)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.exception("Commande %s", cmd)
             answer = f"Erreur : {e}"
         if isinstance(answer, tuple):

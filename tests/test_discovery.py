@@ -3,12 +3,12 @@ import json
 
 from devwatch.chains.solana_pda import (b58decode, b58encode, parse_bonding_curve_creator,
                                        parse_bonding_curve_creators, pump_bonding_curve)
-from devwatch.config import DiscoveryCfg, Settings
+from devwatch.config import Settings
 from devwatch.core import DevWatch
 from devwatch.db import Database
 from devwatch.discovery import Discovery, judge
 
-from .fakes import FakeTelegram, FakeWatcher
+from .fakes import FakeTelegram
 from .fixtures import load_real
 
 

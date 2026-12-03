@@ -50,9 +50,7 @@ def is_on_curve(b: bytes) -> bool:
     x = pow(x2, (_P + 3) // 8, _P)
     if (x * x - x2) % _P != 0:
         x = x * _I % _P
-    if (x * x - x2) % _P != 0:
-        return False
-    return True
+    return (x * x - x2) % _P == 0
 
 
 def find_program_address(seeds: list[bytes], program_id: str) -> tuple[str, int]:

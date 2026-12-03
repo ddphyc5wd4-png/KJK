@@ -112,8 +112,9 @@ class FakeEvmRPC:
                     out.append(None)
                     continue
                 name, symbol = self.tokens[to]
-                enc = lambda s: "0x" + (32).to_bytes(32, "big").hex() + len(s).to_bytes(32, "big").hex() \
-                    + s.encode().hex().ljust(64, "0")
+                def enc(s):
+                    return "0x" + (32).to_bytes(32, "big").hex() + len(s).to_bytes(32, "big").hex() \
+                                    + s.encode().hex().ljust(64, "0")
                 out.append({"0x06fdde03": enc(name), "0x95d89b41": enc(symbol),
                             "0x313ce567": "0x" + "12".rjust(64, "0")}.get(data, "0x" + "0" * 64))
         return out

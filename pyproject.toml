@@ -1,0 +1,12 @@
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Vérifications automatiques du code : python -m ruff check devwatch tests
+select = ["E", "F", "W", "B", "ASYNC", "SIM", "RUF"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "SIM105", "SIM108", "RUF012", "ASYNC109", "B905", "B027"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Les bases SQLite en mémoire des tests ne sont pas fermées une à une : sans importance.
+filterwarnings = ["ignore::ResourceWarning"]

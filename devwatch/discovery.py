@@ -130,7 +130,7 @@ class Discovery:
         best = sorted((r for r in st.get("rows", []) if r["ath_usd"]), key=lambda r: -r["ath_usd"])[:5]
         best_txt = ", ".join(f"{r['symbol'] or short(r['token'])} ({money(r['ath_usd'])})" for r in best)
         notes = f"Découvert automatiquement via {seed['name']} ; meilleurs : {best_txt}"
-        lines = [f"🔎 <b>Nouveau bon dev découvert</b>",
+        lines = ["🔎 <b>Nouveau bon dev découvert</b>",
                  f"Wallet : <code>{esc(wallet)}</code>",
                  f"Trouvé via : {esc(seed['name'])} (mcap {money(seed['mcap_usd'])})",
                  f"{st['tokens']} tokens trouvés, {st['big']} au-dessus de {money(self.big_ath)} d'ATH, "
@@ -156,6 +156,6 @@ class Discovery:
         while True:
             try:
                 await self.run_once()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("Découverte")
             await asyncio.sleep(self.cfg.every_hours * 3600)

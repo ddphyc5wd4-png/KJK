@@ -29,6 +29,7 @@ class _Shard:
         self._subs: dict[int, str] = {}         # id d'abonnement -> wallet
         self._wallet_sub: dict[str, int] = {}
         self._send_lock = asyncio.Lock()
+        self._tasks: set[asyncio.Task] = set()
         self.task: asyncio.Task | None = None
         self.health = StreamHealth(f"Solana (connexion {idx})")
 
@@ -58,7 +59,9 @@ class _Shard:
                 async with websockets.connect(self.url, ping_interval=20, ping_timeout=20,
                                               max_size=2**22) as ws:
                     self.ws = ws
-                    self._pending.clear(); self._subs.clear(); self._wallet_sub.clear()
+                    self._pending.clear()
+                    self._subs.clear()
+                    self._wallet_sub.clear()
                     for w in list(self.wallets):
                         await self.subscribe(w)
                     log.info("WS Solana #%d connecté (%d wallets)", self.idx, len(self.wallets))
@@ -68,7 +71,7 @@ class _Shard:
                         await self._handle(json.loads(raw))
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # noqa: BLE001 — on ne veut jamais planter ici
+            except Exception as e:
                 log.warning("WS Solana #%d déconnecté : %s — reconnexion dans %ds", self.idx, e, delay)
             finally:
                 self.ws = None
@@ -90,12 +93,16 @@ class _Shard:
             wallet = self._subs.get(params.get("subscription"))
             value = ((params.get("result") or {}).get("value")) or {}
             if wallet and value.get("signature"):
-                asyncio.create_task(self._safe_callback(wallet, value))
+                # On garde une référence à la tâche : sinon Python peut la supprimer en cours de route
+                # (la transaction ne serait alors jamais analysée, sans aucune erreur visible).
+                task = asyncio.create_task(self._safe_callback(wallet, value))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
 
     async def _safe_callback(self, wallet: str, value: dict):
         try:
             await self.on_logs(wallet, value)
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("Erreur pendant le traitement d'une transaction de %s", wallet)
 
 
@@ -181,7 +188,7 @@ async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str 
                     try:
                         raw = await asyncio.wait_for(ws.recv(), idle_timeout)
                     except asyncio.TimeoutError:
-                        raise ConnectionError(f"aucun message depuis {idle_timeout:.0f} s")
+                        raise ConnectionError(f"aucun message depuis {idle_timeout:.0f} s") from None
                     if health:
                         health.ok()
                     try:
@@ -191,11 +198,11 @@ async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str 
                     if msg.get("txType") == "create" and msg.get("mint") and msg.get("traderPublicKey"):
                         try:
                             await on_create(msg)
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             log.exception("Erreur pendant le traitement d'une création PumpPortal")
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.warning("PumpPortal déconnecté : %s — reconnexion dans %ds", e, delay)
         if health:
             health.down()

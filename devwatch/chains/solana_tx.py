@@ -127,7 +127,7 @@ def extract_sol_flows(tx: dict, source: str) -> dict[str, int]:
             if dst != source:
                 received[dst] += lamports
                 reached.add(dst)
-    return {d: l for d, l in received.items() if d not in forwarders}
+    return {d: amount for d, amount in received.items() if d not in forwarders}
 
 
 def extract_new_mints(tx: dict) -> list[str]:

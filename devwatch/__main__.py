@@ -166,7 +166,7 @@ def main(argv=None):
 
     try:
         s = load_settings(args.dir)
-    except Exception as e:  # noqa: BLE001 — message clair plutôt qu'une erreur Python
+    except Exception as e:
         print(f"❌ config.yaml : {e}")
         print("   Vérifie l'orthographe et l'indentation (des espaces, pas de tabulations).")
         sys.exit(1)

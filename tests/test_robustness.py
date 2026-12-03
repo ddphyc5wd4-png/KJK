@@ -249,5 +249,5 @@ def test_unknown_config_key_is_refused(tmp_path):
     import pytest
     from devwatch.config import load_settings
     (tmp_path / "config.yaml").write_text("funding:\n  max_hop: 2\n")
-    with pytest.raises(ValueError, match="funding.max_hop"):
+    with pytest.raises(ValueError, match=r"funding\.max_hop"):
         load_settings(tmp_path)

@@ -104,7 +104,7 @@ class FollowUp:
         while True:
             try:
                 await fn()
-            except Exception:  # noqa: BLE001 — le suivi ne doit jamais arrêter le bot
+            except Exception:
                 log.exception("Suivi (%s)", name)
             await asyncio.sleep(every)
 

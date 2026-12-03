@@ -97,7 +97,7 @@ class EvmAdapter(ChainAdapter):
                 delay = self.poll_s
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # noqa: BLE001 — jamais de plantage pour une panne de RPC
+            except Exception as e:
                 self._health.down()
                 log.warning("%s : vérification impossible (%s), nouvel essai dans %.0fs", self.label, e, delay)
                 delay = min(delay * 2, 120)
@@ -125,16 +125,14 @@ class EvmAdapter(ChainAdapter):
     async def _safe(self, coro):
         try:
             await coro
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("%s : erreur pendant l'analyse d'une transaction", self.label)
 
     async def handle_activity(self, wallet: str, prev_nonce: int, new_nonce: int, lo: int, hi: int):
         """Le wallet a envoyé (new_nonce - prev_nonce) transaction(s) entre les blocs lo et hi."""
         k, start, seen = prev_nonce, lo, set()
         while k < new_nonce:
-            target = k
-
-            async def above(b: int) -> bool:
+            async def above(b: int, target: int = k) -> bool:
                 return await self.rpc.nonce(wallet, b) > target
 
             b = await first_block_where(above, start, hi)
@@ -190,7 +188,7 @@ class EvmAdapter(ChainAdapter):
         try:
             n, code = await self.rpc.batch([("eth_getTransactionCount", [wallet, "latest"]),
                                             ("eth_getCode", [wallet, "latest"])])
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log.info("%s : fraîcheur de %s inconnue (%s)", self.label, wallet, e)
             return None
         if n is None or code is None:

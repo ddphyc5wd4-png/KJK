@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import time
@@ -19,12 +20,48 @@ def _ipfs(url: str) -> str:
     return url
 
 
+async def is_public_url(url: str) -> bool:
+    """Refuse les adresses locales ou privées (ta box, ton réseau, ton ordinateur) : l'adresse des
+    métadonnées est choisie par le créateur du token, potentiellement un arnaqueur."""
+    try:
+        u = httpx.URL(url)
+    except Exception:
+        return False
+    host = (u.host or "").lower()
+    if u.scheme not in ("http", "https") or not host or host == "localhost" or host.endswith((".local", ".internal")):
+        return False
+    try:
+        ips = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, u.port or 443)
+            ips = [ipaddress.ip_address(i[4][0]) for i in infos]
+        except (OSError, ValueError):
+            return True   # nom introuvable ici : la requête échouera d'elle-même
+    return all(ip.is_global for ip in ips)
+
+
 async def fetch_metadata(http: httpx.AsyncClient, uri: str, timeout: float) -> dict:
-    """Lit le JSON de métadonnées (description, liens). Texte seulement, taille limitée."""
+    """Lit le JSON de métadonnées (description, liens). Texte seulement, taille et durée limitées,
+    jamais vers une adresse locale ou privée (même après une redirection)."""
     if not uri or not uri.startswith(("http://", "https://", "ipfs://")):
         return {}
     try:
-        async with http.stream("GET", _ipfs(uri), timeout=timeout, follow_redirects=True) as r:
+        return await asyncio.wait_for(_fetch_json(http, _ipfs(uri), timeout), timeout)
+    except (httpx.HTTPError, ValueError, asyncio.TimeoutError) as e:
+        log.info("Métadonnées illisibles (%s) : %s", uri, e)
+        return {}
+
+
+async def _fetch_json(http: httpx.AsyncClient, url: str, timeout: float, redirects: int = 3) -> dict:
+    for _ in range(redirects + 1):
+        if not await is_public_url(url):
+            log.warning("Adresse de métadonnées refusée (locale ou privée) : %s", url)
+            return {}
+        async with http.stream("GET", url, timeout=timeout, follow_redirects=False) as r:
+            if r.is_redirect and r.headers.get("location"):
+                url = str(r.url.join(r.headers["location"]))
+                continue
             if r.status_code != 200:
                 return {}
             body = b""
@@ -34,9 +71,7 @@ async def fetch_metadata(http: httpx.AsyncClient, uri: str, timeout: float) -> d
                     return {}
         data = json.loads(body)
         return data if isinstance(data, dict) else {}
-    except (httpx.HTTPError, ValueError, asyncio.TimeoutError) as e:
-        log.info("Métadonnées illisibles (%s) : %s", uri, e)
-        return {}
+    return {}
 
 
 def extract_links(meta: dict) -> dict[str, str]:
