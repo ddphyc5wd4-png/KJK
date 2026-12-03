@@ -24,6 +24,7 @@ class SolanaCfg:
     # Montant minimum (en SOL) envoyé par un dev pour suivre le wallet destinataire
     min_funding: float = 0.3
     pumpportal: bool = True
+    check_declared_creator_s: float = 30
     max_credits_per_day: int = 25000
     max_subscriptions_per_connection: int = 200
     max_connections: int = 4
@@ -31,8 +32,29 @@ class SolanaCfg:
 
 
 @dataclass
+class EvmChainCfg:
+    enabled: bool = True
+    # RPC public gratuit (ou celui d'une offre gratuite Alchemy / QuickNode… si tu en as un)
+    rpc_url: str = ""
+    # Montant minimum (en monnaie native : ETH ou HYPE) pour suivre un wallet financé
+    min_funding: float = 0.02
+    # Fréquence de vérification des wallets surveillés (secondes)
+    poll_s: float = 5
+    # Requêtes par seconde maximum vers ce RPC
+    max_rps: float = 10
+    # Explorateur de blocs (vide = celui par défaut ; "aucun" s'il n'en existe pas)
+    explorer_url: str = ""
+
+
+@dataclass
 class ChainsCfg:
     solana: SolanaCfg = field(default_factory=SolanaCfg)
+    ethereum: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
+        rpc_url="https://ethereum-rpc.publicnode.com", min_funding=0.02, poll_s=6))
+    robinhood: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
+        rpc_url="https://rpc.mainnet.chain.robinhood.com", min_funding=0.02, poll_s=4))
+    elysium: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
+        rpc_url="https://rpc.elysium.kinetiq.xyz", min_funding=1.0, poll_s=4))
 
 
 @dataclass
@@ -104,15 +126,20 @@ class Settings:
 
 def _fill(cls, data: dict | None, where: str = ""):
     """Construit une dataclass à partir d'un dict, en refusant les clés inconnues."""
+    return _update(cls(), data, where)
+
+
+def _update(obj, data: dict | None, where: str = ""):
+    """Met à jour une dataclass (déjà remplie de ses valeurs par défaut) avec un dict."""
     data = data or {}
-    obj = cls()
+    cls = type(obj)
     known = {f.name for f in fields(cls)}
     for key, value in data.items():
         if key not in known:
             raise ValueError(f"config.yaml : clé inconnue '{where}{key}'")
         current = getattr(obj, key)
         if is_dataclass(current):
-            value = _fill(type(current), value, f"{where}{key}.")
+            value = _update(current, value, f"{where}{key}.")
         setattr(obj, key, value)
     return obj
 

@@ -259,3 +259,37 @@ def test_pause_resume_and_status():
     assert not app.tg.paused
     st = run(app.handle_command("/status", []))
     assert "Devs suivis : 1" in st and "Solana" in st
+
+
+# ---------------------------------------------------------------- token lancé « au nom » d'un dev suivi
+
+def _bonding_curve(deployer, declared):
+    import base64
+    from devwatch.chains.solana_pda import PUMP_PROGRAM, b58decode
+    raw = bytearray(206)
+    raw[49:81] = b58decode(declared)
+    raw[174:206] = b58decode(deployer)
+    return {"owner": PUMP_PROGRAM, "data": [base64.b64encode(bytes(raw)).decode(), "base64"]}
+
+
+def test_token_launched_on_behalf_of_watched_dev():
+    rpc = FakeRPC()
+    app = make_app(rpc, pumpportal=True)
+    msg = pumpportal_create(creator=OTHER)                 # signé par un wallet inconnu…
+    msg["bondingCurveKey"] = "BcKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    rpc.accounts = {msg["bondingCurveKey"]: _bonding_curve(OTHER, DEV)}   # …au nom d'Alice
+    other = pumpportal_create(creator=NEW2, mint="AutreMint")
+    other["bondingCurveKey"] = "BcKeyBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    rpc.accounts[other["bondingCurveKey"]] = _bonding_curve(NEW2, NEW2)     # créateur normal
+
+    async def go():
+        await sol(app).on_pumpportal_create(msg)
+        await sol(app).on_pumpportal_create(other)
+        n = await sol(app).check_declared_creators_once()
+        await drain(app)
+        return n
+    assert run(go()) == 1
+    assert ("getMultipleAccounts", 2) in rpc.calls          # une seule requête pour les 2 créations
+    assert len(app.tg.sent) == 1
+    msg_txt = app.tg.sent[0]
+    assert "Alice" in msg_txt and "au nom du dev" in msg_txt and OTHER in msg_txt

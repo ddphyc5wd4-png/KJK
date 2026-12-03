@@ -30,6 +30,10 @@ chains:
     min_funding: 0.3
     # Flux gratuit PumpPortal : détails en plus sur les créations pump.fun
     pumpportal: true
+    # Pump.fun permet de lancer un token « au nom » d'un autre wallet (le créateur déclaré).
+    # Toutes les N secondes, une seule requête vérifie les créations récentes pour savoir si
+    # l'une d'elles a été lancée au nom d'un dev suivi (~3 000 crédits Helius/jour). 0 = désactivé.
+    check_declared_creator_s: 30
     # Plafond de sécurité Helius : au-delà, l'analyse des transactions s'arrête jusqu'au lendemain
     # (offre gratuite = 1 000 000 crédits/mois, soit ~33 000/jour)
     max_credits_per_day: 25000
@@ -39,7 +43,30 @@ chains:
     max_connections: 4
     # Requêtes par seconde (offre gratuite Helius : 10)
     max_rps: 8
-  # Ethereum, Robinhood Chain et Elysium arriveront ici (voir NOTES.md)
+  # Chaînes EVM : le bot demande régulièrement à chaque wallet surveillé combien de
+  # transactions il a envoyées, et n'analyse que les blocs où il a agi.
+  # Ces chaînes ne coûtent rien tant qu'aucun dev avec une adresse 0x… n'est suivi.
+  ethereum:
+    enabled: true
+    rpc_url: https://ethereum-rpc.publicnode.com
+    min_funding: 0.02      # en ETH
+    poll_s: 6              # un bloc toutes les 12 s sur Ethereum
+    max_rps: 10
+    explorer_url: ""       # vide = etherscan.io
+  robinhood:
+    enabled: true
+    rpc_url: https://rpc.mainnet.chain.robinhood.com
+    min_funding: 0.02      # en ETH (le gas de Robinhood Chain est en ETH)
+    poll_s: 4
+    max_rps: 10
+    explorer_url: ""       # vide = robinhoodchain.blockscout.com
+  elysium:
+    enabled: true
+    rpc_url: https://rpc.elysium.kinetiq.xyz
+    min_funding: 1.0       # en HYPE
+    poll_s: 4
+    max_rps: 10
+    explorer_url: ""       # aucun explorateur public connu pour l'instant
 
 stats:
   # Nombre de transactions récentes d'un dev examinées pour retrouver ses tokens

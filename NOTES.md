@@ -50,11 +50,39 @@
     été vérifiés : ce ne sont pas des mèches de bougies.
   - Les robots qui lancent en série (plus de 30 tokens dans l'historique récent) sont écartés.
 
+- **2026-12-03** — Nouvel environnement cloud « kjk » (approuvé par le propriétaire) : accès aux
+  RPC EVM publics et à PumpPortal pour les tests en direct.
+- **2026-12-03** — **Adaptateur EVM** (`chains/evm.py`, `chains/evm_tx.py`) pour Ethereum,
+  Robinhood Chain et Elysium :
+  - mesuré : ~10 blocs/s sur Robinhood et Elysium. Lire tous les blocs coûterait des dizaines
+    de Go par jour, donc on **interroge le nonce** de chaque wallet suivi (une requête groupée
+    toutes les 4 à 6 s). Quand il augmente, une recherche dichotomique retrouve le bloc et on
+    ne lit que lui ;
+  - historique d'état disponible sur les RPC publics : Ethereum ~100 blocs, Robinhood plusieurs
+    milliers, Elysium plus de 20 000. C'est largement suffisant ;
+  - chain ID confirmés : Robinhood 4663, **Elysium 99901**. GeckoTerminal : eth / robinhood /
+    elysium ; DexScreener : ethereum / robinhood / elysium ; explorateur Robinhood :
+    robinhoodchain.blockscout.com ; Elysium : aucun explorateur public trouvé ;
+  - création = contrat qui n'existait pas au bloc précédent et qui est un ERC-20, que ce soit
+    un déploiement direct ou un launchpad (« factory »). Testé sur de vraies créations :
+    Elysium 3/3 (launchpad 0x38d3…cd15), Robinhood 3/3 (2 launchpads + 1 déploiement direct) ;
+  - financement : envoi direct d'ETH ou de HYPE vers un wallet sans code et avec un nonce ≤ 3.
+    Testé en réel sur Ethereum : 19 transactions, 3 wallets neufs reliés, refus corrects ;
+  - surveillance en direct testée : 43 transactions détectées sur Elysium et 41 sur Robinhood
+    en 1 minute.
+- **2026-12-03** — **Tokens lancés « au nom » d'un dev suivi** (pump.fun) : PumpPortal donne
+  `bondingCurveKey`. Toutes les 30 s, un seul `getMultipleAccounts` lit les bonding curves des
+  créations dont le signataire n'est pas suivi ; si le créateur déclaré (position 49) est
+  suivi, on alerte. Test réel : 15 créations en 1 requête, 1 lancée au nom d'un autre, alerte
+  OK ; la position 174 = signataire PumpPortal dans 15 cas sur 15.
+- Messages PumpPortal réels vérifiés : les champs utilisés par le bot sont corrects, et les
+  créations letsbonk (`pool: bonk`) arrivent aussi.
+
 ## État
-- 55 tests automatiques OK (dont des données réelles dans `tests/data/`).
-- Testé en direct sur le RPC public : détection des financements OK.
-- **Pas encore testé avec la clé Helius ni avec PumpPortal** (PumpPortal est bloqué
-  depuis le conteneur). À faire sur le Mac du propriétaire.
+- 65 tests automatiques OK (dont des données réelles Solana et EVM dans `tests/data/`).
+- Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
+- **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
+  du propriétaire.
 
 ## Multi-chaînes : ce qu'on sait (recherche du 2026-12-02)
 - **Ethereum**, **Robinhood Chain** et **Elysium** sont tous EVM, donc **un seul adaptateur
@@ -78,10 +106,10 @@
     identifiants de réseau.
 
 ## Idées en attente (par priorité)
-1. Adaptateur EVM (Ethereum d'abord, puis Robinhood Chain, puis Elysium).
-2. Alerte quand un dev suivi est le *créateur déclaré* d'un token déployé par un autre wallet
-   (il faudrait lire la bonding curve de chaque création pump.fun : trop coûteux ? À voir
-   si PumpPortal donne ce champ).
+1. EVM : historique d'un dev (`/stats`) et découverte automatique. Piste : GeckoTerminal donne
+   `developer_address` sur les nouveaux tokens ; Blockscout (Robinhood) a une API, mais il faut
+   une clé gratuite. EVM : suivre aussi le prix de l'ETH et du HYPE pour la mcap en $.
+2. EVM : envois qui passent par un contrat (multisend, bridge) : non détectés.
 2b. Découverte : partir aussi des tokens dont l'ATH (et pas seulement la mcap actuelle) dépasse
    1 M$ ; GeckoTerminal donne `developer_address` sur toutes les chaînes, ce qui sera utile pour l'EVM.
 3. Liste d'exchanges connus : un dev qui retire depuis un exchange vers un wallet neuf est

@@ -27,6 +27,7 @@ class FakeRPC:
         self.sig_counts = sig_counts or {}
         self.budget_exceeded = budget_exceeded
         self.balances = balances or {}
+        self.accounts = {}
         self.calls = []
         self.ws_url = "wss://fake"
         self.on_credits = None
@@ -46,6 +47,12 @@ class FakeRPC:
 
     async def get_asset(self, mint):
         return {"content": {"metadata": {"name": "Via RPC", "symbol": "VR"}, "json_uri": ""}}
+
+    async def call(self, method, params):
+        self.calls.append((method, len(params[0]) if params and isinstance(params[0], list) else None))
+        if method == "getMultipleAccounts":
+            return {"value": [self.accounts.get(k) for k in params[0]]}
+        raise NotImplementedError(method)
 
     async def get_token_balance(self, owner, mint):
         v = self.balances.get((owner, mint))

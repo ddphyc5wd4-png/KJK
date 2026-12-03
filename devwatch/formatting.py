@@ -28,6 +28,7 @@ class TokenInfo:
     mcap_usd: float | None = None
     tx_id: str = ""
     source: str = ""
+    deployed_by: str = ""     # wallet qui a signé la création « au nom » du dev (pump.fun)
 
 
 def esc(s: object) -> str:
@@ -122,6 +123,8 @@ def format_creation_alert(t: TokenInfo, ident: Identity, dev, past_tokens: list,
 
     lines += ["", f"👤 <b>{dev_title(dev)}</b>"]
     lines.append(f"Wallet créateur : <code>{esc(t.creator)}</code>")
+    if t.deployed_by:
+        lines.append(f"ℹ️ Lancé <b>au nom du dev</b> par un autre wallet : <code>{esc(t.deployed_by)}</code>")
     if ident.hops > 0:
         root_name = esc((dev["name"] if dev else "") or short(ident.root_dev))
         lines.append(

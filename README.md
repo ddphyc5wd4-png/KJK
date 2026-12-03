@@ -34,9 +34,11 @@ ensuite l'historique de ces créateurs. Ceux qui ont au moins 2 tokens au-dessus
 `/decouvrir`. Pour qu'il propose les devs sans les ajouter, mets `auto_add: false`
 dans `config.yaml` (rubrique `discovery`).
 
-**Chaînes** : Solana pour l'instant. Le programme est déjà organisé pour accueillir
-Ethereum, Robinhood Chain et Elysium. Tu peux déjà ajouter un dev avec une adresse
-`0x…` : il sera surveillé dès que ces chaînes seront activées.
+**Chaînes** : Solana, Ethereum, Robinhood Chain et Elysium. Une adresse `0x…` (EVM) est
+la même sur les trois chaînes EVM : un dev ajouté avec une adresse `0x…` est surveillé sur
+les trois en même temps. Pour l'EVM, le bot demande toutes les quelques secondes à chaque
+wallet suivi combien de transactions il a envoyées, et n'analyse que les blocs où il a agi.
+C'est gratuit, avec les RPC publics, et ne coûte rien tant qu'aucun dev `0x…` n'est suivi.
 
 ## Ce que ça coûte
 
@@ -48,6 +50,7 @@ Ethereum, Robinhood Chain et Elysium. Tu peux déjà ajouter un dev avec une adr
 | Helius | Surveiller les wallets des devs, lire leurs transactions | 1 million de crédits/mois (le programme s'arrête de lui-même à 25 000/jour) |
 | GeckoTerminal | Calculer l'ATH des anciens tokens d'un dev | ~30 requêtes/min |
 | DexScreener | Suivre la mcap des tokens alertés | gratuit |
+| RPC publics EVM (publicnode, Robinhood, Kinetiq) | Surveiller les wallets `0x…` | gratuit, limité |
 | CoinGecko / DexScreener | Prix du SOL (pour la mcap en $) | gratuit |
 | Telegram | Recevoir les alertes | gratuit |
 
@@ -62,8 +65,15 @@ Ethereum, Robinhood Chain et Elysium. Tu peux déjà ajouter un dev avec une adr
   1 M$ **en ce moment**. Un dev dont tous les succès sont retombés ne sera pas trouvé
   par ce biais. Ajoute-le toi-même.
 - **Créateur déclaré et déployeur** : sur pump.fun, un token peut être créé par un wallet
-  (le déployeur) « au nom » d'un autre (le créateur déclaré, qui touche les frais). Les
-  alertes en direct se basent sur le déployeur, celui qui signe la création.
+  (le déployeur) « au nom » d'un autre (le créateur déclaré, qui touche les frais). Le bot
+  détecte les deux cas. Dans le second, l'alerte arrive jusqu'à 30 secondes plus tard et
+  porte la mention « Lancé au nom du dev ».
+- **EVM** : l'historique d'un dev (`/stats`) et la découverte automatique ne marchent pour
+  l'instant que sur Solana. Sur les chaînes EVM, seuls les envois directs de monnaie
+  (ETH, HYPE) vers un wallet neuf sont suivis, pas ceux qui passent par un contrat. Les
+  RPC publics peuvent être lents ou saturés : tu peux mettre ceux d'une offre gratuite
+  (Alchemy, QuickNode…) dans `config.yaml`. Elysium n'a pas encore d'explorateur de blocs
+  public connu, donc ses alertes n'ont que les liens DexScreener et GeckoTerminal.
 - **Historique et ATH** : on examine les 300 dernières transactions du dev. Un
   dev très actif (qui trade beaucoup) peut avoir des tokens plus anciens non
   trouvés. L'ATH est calculé à partir du plus haut journalier, donc il est

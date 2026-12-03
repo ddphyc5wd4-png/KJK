@@ -25,7 +25,7 @@ class SolanaAdapter(ChainAdapter):
     geckoterminal_id = "solana"
 
     def __init__(self, rpc: SolanaRPC, min_funding: float = 0.3, pumpportal: bool = True,
-                 max_per_conn: int = 200, max_conns: int = 4, watcher=None):
+                 max_per_conn: int = 200, max_conns: int = 4, watcher=None, declared_check_s: float = 30):
         super().__init__()
         self.rpc = rpc
         self.min_funding = min_funding
@@ -33,6 +33,8 @@ class SolanaAdapter(ChainAdapter):
         self.watcher = watcher if watcher is not None else LogsWatcher(
             rpc.ws_url, self.on_wallet_logs, max_per_conn, max_conns)
         self._tasks: list[asyncio.Task] = []
+        self.declared_check_s = declared_check_s if pumpportal else 0
+        self._declared_queue: list[dict] = []
         self.creations_seen = 0
         self.notifications = 0      # transactions des wallets surveillés reçues en direct
         self.tx_fetched = 0         # transactions téléchargées (création ou envoi de SOL probable)
@@ -42,6 +44,8 @@ class SolanaAdapter(ChainAdapter):
         self.watcher.start()
         if self.pumpportal:
             self._tasks.append(asyncio.create_task(run_pumpportal(self.on_pumpportal_create)))
+            if self.declared_check_s:
+                self._tasks.append(asyncio.create_task(self._declared_loop()))
 
     async def stop(self):
         for t in self._tasks:
@@ -78,7 +82,17 @@ class SolanaAdapter(ChainAdapter):
         creator = msg.get("traderPublicKey")
         ident = self.core.identity(self.name, creator)
         if ident is None:
+            # Le signataire n'est pas suivi. Le token a peut-être été lancé « au nom » d'un dev
+            # suivi (créateur déclaré) : on le vérifiera par lot, sans ralentir le flux.
+            if (self.declared_check_s and msg.get("pool") == "pump" and msg.get("bondingCurveKey")
+                    and self.core.watched):
+                self._declared_queue.append(msg)
+                del self._declared_queue[:-500]   # garde-fou mémoire
             return
+        self.core.spawn(self.core.on_creation(ident, self._info_from_pumpportal(msg, creator),
+                                              msg.get("uri") or ""))
+
+    def _info_from_pumpportal(self, msg: dict, creator: str) -> TokenInfo:
         info = TokenInfo(
             chain=self.name, token=msg["mint"], creator=creator, name=msg.get("name") or "",
             symbol=msg.get("symbol") or "", platform=platform_of(msg["mint"], msg.get("pool")),
@@ -92,7 +106,40 @@ class SolanaAdapter(ChainAdapter):
                 info.mcap_native = float(msg["marketCapSol"])
         except (TypeError, ValueError):
             pass
-        self.core.spawn(self.core.on_creation(ident, info, msg.get("uri") or ""))
+        return info
+
+    async def check_declared_creators_once(self) -> int:
+        """Lit en UNE requête les bonding curves des créations récentes dont le signataire
+        n'est pas suivi, et alerte si le créateur déclaré est un dev suivi."""
+        batch, self._declared_queue = self._declared_queue[:100], self._declared_queue[100:]
+        if not batch:
+            return 0
+        res = await self.rpc.call("getMultipleAccounts",
+                                  [[m["bondingCurveKey"] for m in batch], {"encoding": "base64"}])
+        found = 0
+        for msg, acc in zip(batch, (res or {}).get("value") or []):
+            if not acc or acc.get("owner") != PUMP_PROGRAM:
+                continue
+            declared = parse_bonding_curve_creators(acc["data"][0])["declared"]
+            ident = self.core.identity(self.name, declared)
+            if ident is None or declared == msg.get("traderPublicKey"):
+                continue
+            info = self._info_from_pumpportal(msg, declared)
+            info.deployed_by = msg.get("traderPublicKey") or ""
+            info.source = "pumpportal-declare"
+            found += 1
+            self.core.spawn(self.core.on_creation(ident, info, msg.get("uri") or ""))
+        return found
+
+    async def _declared_loop(self):
+        while True:
+            await asyncio.sleep(self.declared_check_s)
+            try:
+                await self.check_declared_creators_once()
+            except CreditBudgetExceeded as e:
+                await self.core.warn_budget(self.name, str(e))
+            except Exception as e:  # noqa: BLE001
+                log.info("Vérification des créateurs déclarés : %s", e)
 
     # ---------------------------------------------------- transactions des wallets suivis
     async def on_wallet_logs(self, wallet: str, value: dict):
