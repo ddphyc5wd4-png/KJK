@@ -75,6 +75,8 @@ followup:
   min_ref_mcap_usd: 10000
   # Message si le token chute de ce pourcentage depuis son plus haut (rug ou effondrement)
   collapse_from_peak_pct: 80
+  # Message 🎓 quand un token alerté termine sa bonding curve (il « migre » : vrai signe de décollage)
+  notify_graduation: true
   # Message quand le dev a vendu ces pourcentages de ses tokens
   dev_sell_pct: [50, 95]
   # Fréquence de vérification du prix (DexScreener, gratuit)
@@ -103,6 +105,14 @@ discovery:
   max_tokens_created: 30
   # Un créateur déjà examiné n'est réexaminé qu'après N jours
   recheck_after_days: 30
+  # Découverte EN DIRECT grâce aux migrations pump.fun (bonding curve terminée = le token a décollé) :
+  # un créateur dont au moins min_graduations tokens migrent en graduations_window_days jours est
+  # analysé, puis ajouté s'il n'est pas un robot qui lance en série.
+  from_graduations: true
+  min_graduations: 3
+  graduations_window_days: 30
+  # Plafond d'analyses par jour (chacune coûte jusqu'à ~1 000 crédits Helius)
+  max_graduate_checks_per_day: 10
 
 alert:
   # Nombre de meilleurs tokens passés du dev affichés dans l'alerte

@@ -89,6 +89,12 @@ def parse_bonding_curve_creators(data_b64: str) -> dict[str, str | None]:
     return {"deployer": _key_at(raw, _DEPLOYER_OFFSET), "declared": _key_at(raw, _DECLARED_OFFSET)}
 
 
+def bonding_curve_complete(data_b64: str) -> bool:
+    """La bonding curve est-elle terminée (token « migré ») ? Octet 48 (vérifié sur un vrai token)."""
+    raw = base64.b64decode(data_b64)
+    return len(raw) > 48 and raw[48] == 1
+
+
 def parse_bonding_curve_creator(data_b64: str) -> str | None:
     """Le wallet qui a créé le token : le déployeur s'il est connu, sinon le créateur déclaré."""
     c = parse_bonding_curve_creators(data_b64)

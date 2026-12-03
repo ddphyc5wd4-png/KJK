@@ -51,6 +51,7 @@ class Discovery:
         self.big_ath = big_ath
         self.max_tx = max_tx
         self.running = False
+        self._grad_running: set[str] = set()
 
     # ------------------------------------------------------------------ étapes
     async def candidates(self) -> list[dict]:
@@ -125,14 +126,44 @@ class Discovery:
             self.running = False
         return found
 
+    async def consider_graduate(self, wallet: str, token: str, graduations: int) -> bool:
+        """Un créateur dont plusieurs tokens ont migré récemment : on l'analyse. Retenu si les critères
+        habituels sont remplis OU s'il n'est pas un robot lanceur en série (ses tokens décollent)."""
+        now = time.time()
+        if (wallet in self._grad_running or self.already_checked(wallet, now)
+                or self.core.db.get_dev(wallet) is not None):
+            return False
+        day = time.strftime("%Y-%m-%d")
+        used = int(self.core.db.kv_get(f"discovery:grad_checks:{day}", "0"))
+        if used >= self.cfg.max_graduate_checks_per_day:
+            return False
+        self.core.db.kv_set(f"discovery:grad_checks:{day}", str(used + 1))
+        self._grad_running.add(wallet)
+        try:
+            v = await self.examine(wallet, {"token": token})
+            ok = v.ok or not v.reason.startswith("robot")
+            reason = v.reason if v.ok else (f"{graduations} tokens ont migré en "
+                                             f"{self.cfg.graduations_window_days:.0f} j" if ok else v.reason)
+            self.core.db.kv_set(self._seen_key(wallet), json.dumps(
+                {"at": now, "ok": ok, "reason": reason, "seed": token, "via": "migrations"}))
+            log.info("Découverte (migrations) : %s (%d migrations) -> %s", wallet, graduations, reason)
+            if ok:
+                await self._accept(wallet, {"token": token, "name": f"{graduations} migrations récentes",
+                                            "mcap_usd": None}, Verdict(True, reason, v.stats))
+            return ok
+        finally:
+            self._grad_running.discard(wallet)
+
     async def _accept(self, wallet: str, seed: dict, v: Verdict):
         st = v.stats
         best = sorted((r for r in st.get("rows", []) if r["ath_usd"]), key=lambda r: -r["ath_usd"])[:5]
         best_txt = ", ".join(f"{r['symbol'] or short(r['token'])} ({money(r['ath_usd'])})" for r in best)
-        notes = f"Découvert automatiquement via {seed['name']} ; meilleurs : {best_txt}"
+        notes = f"Découvert automatiquement ({seed['name']}) ; meilleurs : {best_txt or '?'}"
+        via = f"{esc(seed['name'])}" + (f" (mcap {money(seed['mcap_usd'])})" if seed.get("mcap_usd") else "")
         lines = ["🔎 <b>Nouveau bon dev découvert</b>",
                  f"Wallet : <code>{esc(wallet)}</code>",
-                 f"Trouvé via : {esc(seed['name'])} (mcap {money(seed['mcap_usd'])})",
+                 f"Trouvé via : {via}",
+                 f"Raison : {esc(v.reason)}",
                  f"{st['tokens']} tokens trouvés, {st['big']} au-dessus de {money(self.big_ath)} d'ATH, "
                  f"moyenne {money(st['avg_ath'])}",
                  f"Meilleurs : {esc(best_txt)}"]

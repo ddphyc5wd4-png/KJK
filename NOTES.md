@@ -174,14 +174,21 @@
   e8df2af et précédents). Petit défaut corrigé au passage : le récap quotidien supposait que
   l'adaptateur Solana avait un client RPC.
 
+- **2026-12-03** — **Migrations pump.fun** (bonding curve terminée) via PumpPortal `subscribeMigration`
+  (même connexion que les créations). Message : `{signature, mint, txType: "migrate", pool: "pump-amm"}`.
+  Confirmation sur la chaîne par lot (`getMultipleAccounts`, octet 48 de la bonding curve = 1).
+  Usages : message 🎓 pour les tokens alertés ; table `graduations` par créateur (purge > 90 j) ;
+  **découverte en direct** : à la 3e migration en 30 j d'un créateur non suivi, analyse (plafond
+  10/jour), ajouté s'il n'est pas un robot. Test réel 4 min : 6 migrations reçues, 5 confirmées.
+
 ## État
-- 115 tests automatiques OK (Solana uniquement), `ruff` propre, couverture ~77 % (dont des données réelles Solana dans `tests/data/`).
+- 121 tests automatiques OK (Solana uniquement), `ruff` propre, couverture ~77 % (dont des données réelles Solana dans `tests/data/`).
 - Testé en direct : financements et créations Solana (pump.fun, letsbonk), PumpPortal, créateur déclaré, `/qui`.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.
 
 ## Idées en attente (par priorité)
-1. Découverte : partir aussi des tokens dont l'ATH (pas seulement la mcap actuelle) dépasse 1 M$.
+1. ~~Découverte depuis l'ATH~~ : remplacée par la découverte via les migrations (en direct).
 2. Liste d'exchanges connus : un dev qui retire depuis un exchange vers un wallet neuf est invisible.
 3. Tester le Dockerfile sur une machine avec Docker.
 4. Capturer d'autres plateformes Solana (Meteora DBC, Raydium LaunchLab hors letsbonk…) pour les tests.

@@ -55,6 +55,7 @@ class FollowupCfg:
     collapse_from_peak_pct: float = 80
     min_ref_mcap_usd: float = 10_000
     dev_sell_pct: list[float] = field(default_factory=lambda: [50, 95])
+    notify_graduation: bool = True
     price_poll_s: float = 60
     dev_balance_poll_s: float = 300
 
@@ -71,6 +72,10 @@ class DiscoveryCfg:
     min_avg_ath_usd: float = 300_000
     max_tokens_created: int = 30
     recheck_after_days: float = 30
+    from_graduations: bool = True
+    min_graduations: int = 3
+    graduations_window_days: float = 30
+    max_graduate_checks_per_day: int = 10
 
 
 @dataclass

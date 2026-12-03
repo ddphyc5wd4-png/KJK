@@ -171,8 +171,10 @@ PUMPPORTAL_WS = "wss://pumpportal.fun/api/data"
 
 
 async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str = PUMPPORTAL_WS,
-                         health=None, idle_timeout: float = 180):
-    """Créations de tokens pump.fun et letsbonk. Une seule connexion, gratuite.
+                         health=None, idle_timeout: float = 180,
+                         on_migrate: Callable[[dict], Awaitable[None]] | None = None):
+    """Créations de tokens pump.fun et letsbonk (et migrations pump.fun si on_migrate est donné).
+    Une seule connexion, gratuite (PumpPortal demande de ne pas en ouvrir plusieurs).
     Si aucun message n'arrive pendant `idle_timeout` secondes, on se reconnecte : une connexion
     ouverte mais muette rendrait le bot « sourd » sans qu'il s'en rende compte."""
     delay = 1
@@ -180,6 +182,8 @@ async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str 
         try:
             async with websockets.connect(url, ping_interval=20, ping_timeout=20, open_timeout=15) as ws:
                 await ws.send(json.dumps({"method": "subscribeNewToken"}))
+                if on_migrate:
+                    await ws.send(json.dumps({"method": "subscribeMigration"}))
                 log.info("PumpPortal connecté")
                 if health:
                     health.ok()
@@ -194,6 +198,12 @@ async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str 
                     try:
                         msg = json.loads(raw)
                     except ValueError:
+                        continue
+                    if msg.get("txType") == "migrate" and on_migrate and msg.get("mint"):
+                        try:
+                            await on_migrate(msg)
+                        except Exception:
+                            log.exception("Erreur pendant le traitement d'une migration PumpPortal")
                         continue
                     if msg.get("txType") == "create" and msg.get("mint") and msg.get("traderPublicKey"):
                         try:

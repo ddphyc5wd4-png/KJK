@@ -11,7 +11,7 @@ import yaml
 from .config import Settings
 from .db import CATEGORIES, Database, Identity, address_family, normalize_address
 from .formatting import (TokenInfo, ago, esc, format_bundle, format_creation_alert, format_new_link,
-                         money, num, short, token_title)
+                         link_line, money, num, short, token_title)
 from .market import extract_links, fetch_metadata
 from .performance import dev_performance, dev_score, peak_multiple, score_badge
 from .stats import recompute_dev_stats, refresh_recent_aths, update_dev_history
@@ -246,6 +246,29 @@ class DevWatch:
                                              [(d, a) for d, _, a, _, _ in batch],
                                              self.s.funding.group_window_s), buttons=buttons)
 
+    async def on_graduation(self, chain: str, token: str, creators: list[str]):
+        """Un token a terminé sa bonding curve (migration pump.fun), confirmé sur la chaîne."""
+        alert = self.db.get_alert(chain, token)
+        flag = f"grad:{chain}:{token}"
+        if (alert is not None and not alert["muted"] and self.s.followup.notify_graduation
+                and not self.db.kv_get(flag)):
+            self.db.kv_set(flag, "1")
+            adapter = self.adapters.get(chain)
+            await self.tg.send(
+                f"🎓 <b>{token_title(alert['name'], alert['symbol'])}</b> a migré : sa bonding curve est "
+                f"terminée, le token a vraiment décollé (alerté il y a {ago(alert['created_at'])}).\n"
+                f"<code>{esc(token)}</code>\n" + link_line((adapter.token_links(token) if adapter else [])[:2]),
+                buttons=self.dev_buttons(alert["root_dev"]))
+        d = self.s.discovery
+        since = time.time() - d.graduations_window_days * 86400
+        for creator in creators:
+            self.db.add_graduation(chain, token, creator)
+            if (self.discovery is None or not d.from_graduations or self.db.get_dev(creator) is not None):
+                continue
+            n = self.db.count_graduations(creator, since)
+            if n >= d.min_graduations:
+                self.spawn(self.discovery.consider_graduate(creator, token, n))
+
     async def warn_budget(self, chain: str, why: str):
         day = time.strftime("%Y-%m-%d")
         log.warning("[%s] %s", chain, why)
@@ -259,6 +282,7 @@ class DevWatch:
     async def housekeeping(self):
         while True:
             await asyncio.sleep(3600)
+            self.db.purge_graduations(time.time() - 90 * 86400)
             expired = self.db.purge_expired_links()
             if expired:
                 log.info("%d wallets reliés expirés, plus surveillés", len(expired))
@@ -404,6 +428,9 @@ class DevWatch:
         score, reasons, perf = self.dev_score(dev["wallet"])
         lines.append(f"{score_badge(score)} <b>Score : {score}/100</b> ({esc(', '.join(reasons))})")
         lines.append(f"Résultats après alerte : {perf.summary()}")
+        grads = self.db.count_graduations(dev["wallet"], time.time() - 30 * 86400)
+        if grads:
+            lines.append(f"🎓 Tokens ayant migré (30 derniers jours) : {grads}")
         if dev["notes"]:
             lines.append(f"Notes : {esc(dev['notes'])}")
         if dev["stats_updated_at"]:

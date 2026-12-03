@@ -74,6 +74,13 @@ CREATE TABLE IF NOT EXISTS alerts(
     muted INTEGER NOT NULL DEFAULT 0,      -- alerte regroupée (dev qui lance en série)
     PRIMARY KEY (chain, token)
 );
+CREATE TABLE IF NOT EXISTS graduations(
+    chain TEXT NOT NULL,
+    token TEXT NOT NULL,
+    creator TEXT NOT NULL,
+    at REAL NOT NULL,
+    PRIMARY KEY (chain, token, creator)
+);
 CREATE TABLE IF NOT EXISTS outbox(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at REAL NOT NULL,
@@ -377,6 +384,24 @@ class Database:
     def count(self, table: str) -> int:
         assert table in {"devs", "wallet_links", "alerts", "dev_tokens"}
         return self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    # ---------- migrations (bonding curve terminée) ----------
+    def add_graduation(self, chain: str, token: str, creator: str, at: float | None = None) -> bool:
+        cur = self.conn.execute("INSERT OR IGNORE INTO graduations(chain, token, creator, at) VALUES(?,?,?,?)",
+                                (chain, token, creator, at or time.time()))
+        self.conn.commit()
+        return cur.rowcount == 1
+
+    def count_graduations(self, creator: str, since: float) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM graduations WHERE creator=? AND at >= ?",
+                                 (creator, since)).fetchone()[0]
+
+    def graduations_since(self, since: float) -> list[sqlite3.Row]:
+        return list(self.conn.execute("SELECT * FROM graduations WHERE at >= ? ORDER BY at", (since,)))
+
+    def purge_graduations(self, before: float):
+        self.conn.execute("DELETE FROM graduations WHERE at < ?", (before,))
+        self.conn.commit()
 
     # ---------- messages Telegram en attente ----------
     def outbox_add(self, text: str):

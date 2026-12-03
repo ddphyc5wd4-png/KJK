@@ -26,6 +26,10 @@ Il n'y a **aucune analyse du token** (pas de filtre, pas d'IA) : seulement les d
 - il chute de 80 % depuis son plus haut, ce qui signale un rug probable (📉) ;
 - le dev vend 50 %, puis 95 % de ses tokens (🔻).
 
+**Migrations 🎓** : sur pump.fun, un token « migre » quand sa bonding curve est remplie, c'est-à-dire
+quand il a vraiment décollé. Le bot te prévient quand un token alerté migre. Il repère aussi **en direct**
+les créateurs dont au moins 3 tokens ont migré en 30 jours, et les ajoute s'ils ne sont pas des robots.
+
 **Découverte automatique des bons devs** : deux fois par jour, le bot regarde les tokens
 pump.fun qui valent plus de 1 M$ en ce moment et retrouve qui les a créés. Il calcule
 ensuite l'historique de ces créateurs. Ceux qui ont au moins 2 tokens au-dessus de

@@ -6,7 +6,8 @@ import logging
 
 from ..formatting import PLATFORMS, TokenInfo, platform_of
 from .base import ChainAdapter, StreamHealth
-from .solana_pda import (PUMP_PROGRAM, metaplex_metadata_address, parse_bonding_curve_creators,
+from .solana_pda import (PUMP_PROGRAM, bonding_curve_complete, metaplex_metadata_address,
+                         parse_bonding_curve_creators,
                          parse_metaplex_metadata, pump_bonding_curve)
 from .solana_tx import (LAMPORTS_PER_SOL, CreditBudgetExceeded, SolanaRPC, classify_logs,
                         extract_new_mints, extract_sol_flows, signers, tx_failed)
@@ -45,6 +46,8 @@ class SolanaAdapter(ChainAdapter):
         self._tasks: list[asyncio.Task] = []
         self.declared_check_s = declared_check_s if pumpportal else 0
         self._declared_queue: list[dict] = []
+        self._migration_queue: list[str] = []
+        self.migrations_seen = 0
         self.pumpportal_health = StreamHealth("PumpPortal (créations pump.fun)")
         self.creations_seen = 0
         self.notifications = 0      # transactions des wallets surveillés reçues en direct
@@ -55,7 +58,9 @@ class SolanaAdapter(ChainAdapter):
         self.watcher.start()
         if self.pumpportal:
             self._tasks.append(asyncio.create_task(
-                run_pumpportal(self.on_pumpportal_create, health=self.pumpportal_health)))
+                run_pumpportal(self.on_pumpportal_create, health=self.pumpportal_health,
+                               on_migrate=self.on_pumpportal_migrate)))
+            self._tasks.append(asyncio.create_task(self._migration_loop()))
             if self.declared_check_s:
                 self._tasks.append(asyncio.create_task(self._declared_loop()))
 
@@ -172,6 +177,45 @@ class SolanaAdapter(ChainAdapter):
         except (TypeError, ValueError):
             pass
         return info
+
+    async def on_pumpportal_migrate(self, msg: dict):
+        """Un token pump.fun a terminé sa bonding curve (il a « migré ») : vérifié plus tard, par lot."""
+        self.migrations_seen += 1
+        mint = msg.get("mint")
+        if mint and mint not in QUOTE_MINTS:
+            self._migration_queue.append(mint)
+            del self._migration_queue[:-500]
+
+    async def check_migrations_once(self) -> int:
+        """Vérifie en UNE requête que les bonding curves sont vraiment terminées, lit leurs créateurs
+        et prévient le cœur du bot. Retourne le nombre de migrations confirmées."""
+        batch, self._migration_queue = self._migration_queue[:100], self._migration_queue[100:]
+        if not batch:
+            return 0
+        res = await self.rpc.call("getMultipleAccounts",
+                                  [[pump_bonding_curve(m) for m in batch], {"encoding": "base64"}])
+        n = 0
+        for mint, acc in zip(batch, (res or {}).get("value") or []):
+            if not acc or acc.get("owner") != PUMP_PROGRAM:
+                continue
+            data = acc["data"][0]
+            if not bonding_curve_complete(data):
+                continue           # message PumpPortal non confirmé par la chaîne : ignoré
+            c = parse_bonding_curve_creators(data)
+            creators = list(dict.fromkeys(w for w in (c["deployer"], c["declared"]) if w))
+            n += 1
+            await self.core.on_graduation(self.name, mint, creators)
+        return n
+
+    async def _migration_loop(self, every_s: float = 30):
+        while True:
+            await asyncio.sleep(every_s)
+            try:
+                await self.check_migrations_once()
+            except CreditBudgetExceeded as e:
+                await self.core.warn_budget(self.name, str(e))
+            except Exception as e:
+                log.info("Vérification des migrations : %s", e)
 
     async def check_declared_creators_once(self) -> int:
         """Lit en UNE requête les bonding curves des créations récentes dont le signataire
