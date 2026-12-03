@@ -85,6 +85,8 @@ async def cmd_run(s: Settings):
             app.discovery = Discovery(app, app.adapters["solana"], app.gecko, s.discovery,
                                       s.stats.big_ath_usd, s.stats.max_transactions_per_dev)
             tasks.append(asyncio.create_task(app.discovery.loop()))
+        from .core import COMMANDS
+        await tg.set_commands(COMMANDS)
         await tg.send(f"✅ devwatch démarré — {len(app.watched)} wallets surveillés.", force=True)
 
         stop = asyncio.Event()

@@ -177,6 +177,18 @@ class Telegram:
             except Exception:
                 log.exception("File d'attente Telegram")
 
+    async def set_commands(self, commands: list[tuple[str, str]]) -> bool:
+        """Déclare le menu des commandes (visible en tapant « / » dans Telegram)."""
+        if not self.configured:
+            return False
+        try:
+            r = await self.http.post(f"{self.base}/setMyCommands", json={"commands": [
+                {"command": c, "description": d[:256]} for c, d in commands]}, timeout=15)
+            return r.status_code == 200
+        except httpx.HTTPError as e:
+            log.info("Menu des commandes non enregistré : %s", e)
+            return False
+
     def is_authorized(self, update: dict) -> bool:
         msg = update.get("message") or (update.get("callback_query") or {}).get("message") or {}
         return str((msg.get("chat") or {}).get("id")) == self.chat_id

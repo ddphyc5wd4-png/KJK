@@ -750,20 +750,52 @@ class DevWatch:
         return "Commande inconnue. /aide pour la liste."
 
 
+# Menu des commandes affiché par Telegram quand on tape « / » (nom, description courte)
+COMMANDS = [
+    ("aide", "Liste des commandes"),
+    ("qui", "Qui a lancé ce token ? Bon dev ou pas ?"),
+    ("adddev", "Suivre un dev : /adddev wallet nom"),
+    ("addperso", "Suivre une personnalité : /addperso wallet nom"),
+    ("dev", "Fiche complète d'un dev"),
+    ("devs", "Devs suivis, classés par score"),
+    ("stats", "Calculer l'historique d'un dev"),
+    ("silence", "Couper un dev un moment : /silence wallet heures"),
+    ("deldev", "Ne plus suivre un dev"),
+    ("decouvrir", "Chercher de nouveaux bons devs"),
+    ("recap", "Récap des dernières 24 h"),
+    ("semaine", "Bilan de la semaine"),
+    ("suivi", "Tokens alertés en cours de suivi"),
+    ("liens", "Derniers wallets neufs financés"),
+    ("status", "État du bot"),
+    ("pause", "Couper les alertes"),
+    ("resume", "Remettre les alertes"),
+    ("export", "Sauvegarder ta liste de devs"),
+]
+
 HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
+
+🔍 <b>Chercher</b>
+/qui &lt;token&gt; — qui a lancé ce token ? bon dev ou pas ? (bouton pour le suivre)
+/decouvrir — chercher de nouveaux bons devs maintenant
+
+👥 <b>Tes devs</b>
 /adddev &lt;wallet&gt; [nom] — suivre un dev
 /addperso &lt;wallet&gt; &lt;nom&gt; — suivre une personnalité connue
+/devs — liste des devs suivis, classés par score
+/dev &lt;wallet&gt; — fiche complète (score, tokens, wallets reliés, alertes)
+/stats &lt;wallet&gt; — calculer l'historique (tokens + ATH)
+/silence &lt;wallet&gt; [heures] — couper ses alertes un moment (il reste surveillé)
 /deldev &lt;wallet&gt; — ne plus suivre
-/stats &lt;wallet&gt; — calculer l'historique (tokens + ATH) d'un dev suivi
-/decouvrir — chercher de nouveaux bons devs maintenant
-/dev &lt;wallet&gt; — fiche complète d'un dev (tokens, wallets reliés, alertes)
-/devs — liste des devs suivis
+/export — ta liste au format devs.yaml (sauvegarde)
+
+📊 <b>Résultats</b>
 /recap — récapitulatif des dernières 24 h
-/semaine — bilan de la semaine : meilleures alertes, classement des devs, suggestions
-/qui &lt;token&gt; — qui a lancé ce token ? bon dev ou pas ? (avec bouton pour le suivre)
-/silence &lt;wallet&gt; [heures] — couper les alertes d'un dev un moment (il reste surveillé)
-/export — ta liste de devs au format devs.yaml (sauvegarde)
-/liens — derniers nouveaux wallets détectés
+/semaine — bilan de la semaine et devs à ne plus suivre
 /suivi — tokens alertés en cours de suivi
+/liens — derniers wallets neufs financés par tes devs
+
+⚙️ <b>Bot</b>
 /status — état du bot
-/pause, /resume — couper / remettre les alertes"""
+/pause, /resume — couper / remettre les alertes
+
+Astuce : sous chaque alerte, des boutons ouvrent la fiche du dev ou arrêtent de le suivre."""

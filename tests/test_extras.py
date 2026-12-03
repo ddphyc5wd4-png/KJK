@@ -72,3 +72,15 @@ def test_daily_backup_keeps_last_seven(tmp_path):
     assert len(files) == 7 and dest.name in files
     assert Database(dest).get_dev(DEV)["name"] == "Alice"          # la copie est une vraie base lisible
     asyncio.run(asyncio.sleep(0))
+
+
+def test_help_and_command_menu_are_consistent():
+    """Chaque commande du menu Telegram est expliquée dans /aide et comprise par le bot."""
+    from devwatch.core import COMMANDS, HELP
+    app = make_app()
+    for name, desc in COMMANDS:
+        assert name == "aide" or f"/{name}" in HELP, name
+        assert len(desc) <= 256
+        r = run(app.handle_command(f"/{name}", []))
+        text = r[0] if isinstance(r, tuple) else r
+        assert "Commande inconnue" not in text, name
