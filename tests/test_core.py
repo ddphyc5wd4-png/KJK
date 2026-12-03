@@ -381,3 +381,15 @@ def test_alert_has_buttons_and_delete_needs_confirmation():
 def test_stats_on_evm_explains_limitation():
     app = make_app()
     assert "pas encore disponible" in run(app.handle_command("/stats", [EVM_DEV]))
+
+
+def test_export_roundtrips_through_devs_yaml(tmp_path):
+    import html
+    import re
+    import yaml
+    app = make_app()
+    app.db.upsert_dev(EVM_DEV, 'Bob "le dev"', "dev", "notes")
+    txt = run(app.handle_command("/export", []))
+    data = yaml.safe_load(html.unescape(re.search(r"<pre>(.*)</pre>", txt, re.S).group(1)))
+    wallets = {d["wallet"]: d for d in data["devs"]}
+    assert wallets[DEV]["categorie"] == "personnalite" and wallets[EVM_DEV]["nom"] == "Bob le dev"

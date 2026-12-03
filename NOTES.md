@@ -103,10 +103,21 @@
     Le nonce relevé au moment du lien sert maintenant de référence (le test échoue sans la
     correction, ce qui a été vérifié) ;
   - `ignore_destinations` insensible à la casse ; statistiques du dev recalculées après une alerte.
-- **2026-12-03** — Nouveautés : récap quotidien (21 h, `/recap`), fiche d'un dev (`/dev <wallet>`).
+- **2026-12-03** — Nouveautés :
+  - récap quotidien (21 h, `/recap`), fiche d'un dev (`/dev <wallet>`) ;
+  - `python -m devwatch check` : vérifie toute l'installation (✅/⚠️/❌ avec la solution) ;
+    erreur claire si `config.yaml` est mal écrit ;
+  - regroupement des lanceurs en série : au-delà de 3 alertes en 1 h pour un même dev, un seul
+    message 🔁, le reste dans `/recap`, sans suivi. Base en schéma v3 (colonne `muted`) ;
+  - boutons sous les alertes : fiche, historique, ne plus suivre (avec confirmation) ;
+  - `/export` : liste des devs au format `devs.yaml` (sauvegarde) ;
+  - `/stats` sur une adresse 0x explique que l'historique EVM n'existe pas encore ;
+  - Dockerfile (**non testé** : pas de service Docker dans le conteneur).
+- **2026-12-03** — 2ᵉ test réel de 12 min avec toutes les corrections : 13 alertes, 0 erreur,
+  0 token sans nom, 2 regroupements, suivi cohérent.
 
 ## État
-- 81 tests automatiques OK (dont des données réelles Solana et EVM dans `tests/data/`).
+- 90 tests automatiques OK (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.
@@ -133,6 +144,7 @@
     identifiants de réseau.
 
 ## Idées en attente (par priorité)
+0. Tester le Dockerfile sur une machine avec Docker.
 1. EVM : historique d'un dev (`/stats`) et découverte automatique. Piste : GeckoTerminal donne
    `developer_address` sur les nouveaux tokens ; Blockscout (Robinhood) a une API, mais il faut
    une clé gratuite. EVM : suivre aussi le prix de l'ETH et du HYPE pour la mcap en $.

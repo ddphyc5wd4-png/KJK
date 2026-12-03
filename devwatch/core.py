@@ -309,6 +309,22 @@ class DevWatch:
                    if r["last_mcap_usd"] and r["ref_mcap_usd"] else "") for r in alerts]
         return "\n".join(lines)
 
+    def export_devs(self) -> str:
+        """Tous les devs au format de devs.yaml (sauvegarde à copier-coller)."""
+        devs = self.db.list_devs()
+        if not devs:
+            return "Aucun dev à exporter."
+        out = ["devs:"]
+        for d in devs:
+            out.append(f'  - wallet: "{d["wallet"]}"')
+            if d["name"]:
+                out.append(f'    nom: "{d["name"].replace(chr(34), "")}"')
+            out.append(f'    categorie: {d["category"]}')
+            if d["notes"]:
+                out.append(f'    notes: "{d["notes"].replace(chr(34), "")[:200]}"')
+        return ("💾 Ta liste de devs (à copier dans devs.yaml pour la sauvegarder) :\n<pre>"
+                + esc("\n".join(out)) + "</pre>")
+
     @property
     def gecko_networks(self) -> dict[str, str]:
         return {n: a.geckoterminal_id for n, a in self.adapters.items() if a.geckoterminal_id}
@@ -413,6 +429,8 @@ class DevWatch:
             if not args or address_family(args[0]) is None:
                 return "Usage : /dev &lt;wallet&gt;"
             return self.dev_card(normalize_address(args[0]))
+        if cmd == "/export":
+            return self.export_devs()
         if cmd == "/recap":
             return self.daily_recap()
         if cmd == "/decouvrir":
@@ -482,6 +500,7 @@ HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
 /dev &lt;wallet&gt; — fiche complète d'un dev (tokens, wallets reliés, alertes)
 /devs — liste des devs suivis
 /recap — récapitulatif des dernières 24 h
+/export — ta liste de devs au format devs.yaml (sauvegarde)
 /liens — derniers nouveaux wallets détectés
 /suivi — tokens alertés en cours de suivi
 /status — état du bot
