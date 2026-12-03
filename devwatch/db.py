@@ -399,6 +399,12 @@ class Database:
     def graduations_since(self, since: float) -> list[sqlite3.Row]:
         return list(self.conn.execute("SELECT * FROM graduations WHERE at >= ? ORDER BY at", (since,)))
 
+    def top_graduates(self, since: float, limit: int = 10) -> list[tuple[str, int]]:
+        """Créateurs ayant eu le plus de tokens migrés depuis `since` : [(wallet, nombre)]."""
+        return [(r[0], r[1]) for r in self.conn.execute(
+            "SELECT creator, COUNT(*) AS n FROM graduations WHERE at >= ? GROUP BY creator "
+            "ORDER BY n DESC, MAX(at) DESC LIMIT ?", (since, limit))]
+
     def purge_graduations(self, before: float):
         self.conn.execute("DELETE FROM graduations WHERE at < ?", (before,))
         self.conn.commit()

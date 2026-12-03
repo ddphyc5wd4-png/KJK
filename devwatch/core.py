@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from pathlib import Path
@@ -537,6 +538,29 @@ class DevWatch:
         finally:
             self._stats_running.discard(wallet)
 
+    def top_report(self, days: float = 30) -> tuple[str, list]:
+        """Classement des créateurs dont le plus de tokens ont migré (vu par le bot)."""
+        top = self.db.top_graduates(time.time() - days * 86400, limit=10)
+        if not top:
+            return ("Aucune migration enregistrée pour l'instant : le classement se remplit pendant que le "
+                    "bot tourne (environ une migration par minute sur pump.fun)."), []
+        lines = [f"🏅 <b>Créateurs dont le plus de tokens ont migré</b> ({days:.0f} derniers jours)", ""]
+        buttons = []
+        for i, (w, n) in enumerate(top, 1):
+            dev = self.db.get_dev(w)
+            if dev is not None:
+                label = f"✅ suivi ({esc(dev['name'] or short(w))})"
+            else:
+                seen = self.db.kv_get(f"discovery:{w}")
+                verdict = json.loads(seen).get("reason") if seen else None
+                label = "non suivi" + (f" — analysé : {esc(verdict)}" if verdict else "")
+                if len(buttons) < 5:
+                    buttons.append([(f"➕ Suivre {short(w)} ({n} migrations)", f"adddev|{w}")])
+            lines.append(f"{i}. <code>{esc(w)}</code> : 🎓 {n} — {label}")
+        lines += ["", "Un même créateur peut être un robot qui lance beaucoup de tokens : vérifie avec /qui "
+                      "sur un de ses tokens, ou /dev après l'avoir suivi."]
+        return "\n".join(lines), buttons
+
     async def find_token_creators(self, token: str) -> tuple[str | None, list[str]]:
         """(chaîne, [créateurs]) d'un token : pump.fun via la bonding curve (déployeur + créateur
         déclaré), sinon l'adresse de développeur donnée par GeckoTerminal."""
@@ -581,6 +605,9 @@ class DevWatch:
             role = ("Créateur" if len(creators) == 1 else
                     ("Déployeur (a signé la création)" if i == 0 else "Créateur déclaré (touche les frais)"))
             lines += ["", f"👤 <b>{role}</b> : <code>{esc(w)}</code>"]
+            grads = self.db.count_graduations(w, time.time() - 30 * 86400)
+            if grads:
+                lines.append(f"🎓 {grads} de ses tokens ont migré ces 30 derniers jours (vu par le bot)")
             dev = self.db.get_dev(w)
             if dev is not None:
                 lines.append(f"✅ Déjà suivi : {esc(dev['name'] or short(w))} "
@@ -685,6 +712,8 @@ class DevWatch:
             self.db.kv_set(f"silence:{dev['wallet']}", str(time.time() + hours * 3600))
             return (f"🔕 {name} en silence pendant {num(hours, 0)} h : il reste surveillé, ses créations "
                     f"iront dans /recap. Pour réactiver : /silence {esc(dev['wallet'])} 0")
+        if cmd == "/top":
+            return self.top_report()
         if cmd == "/export":
             return self.export_devs()
         if cmd == "/semaine":
@@ -762,6 +791,7 @@ COMMANDS = [
     ("silence", "Couper un dev un moment : /silence wallet heures"),
     ("deldev", "Ne plus suivre un dev"),
     ("decouvrir", "Chercher de nouveaux bons devs"),
+    ("top", "Créateurs dont les tokens migrent le plus"),
     ("recap", "Récap des dernières 24 h"),
     ("semaine", "Bilan de la semaine"),
     ("suivi", "Tokens alertés en cours de suivi"),
@@ -789,6 +819,7 @@ HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
 /export — ta liste au format devs.yaml (sauvegarde)
 
 📊 <b>Résultats</b>
+/top — créateurs dont le plus de tokens ont migré (30 j), avec bouton pour les suivre
 /recap — récapitulatif des dernières 24 h
 /semaine — bilan de la semaine et devs à ne plus suivre
 /suivi — tokens alertés en cours de suivi

@@ -164,3 +164,15 @@ def test_followed_dev_graduations_do_not_trigger_analysis():
     asyncio.run(go())
     assert app.db.count_graduations(DEV, 0) == 4
 
+
+
+def test_top_ranking_of_graduates():
+    app, _sol, _rpc = make()
+    assert "Aucune migration" in app.top_report()[0]
+    for m in MINTS[:3]:
+        app.db.add_graduation("solana", m, NEWDEV)
+    app.db.add_graduation("solana", MINTS[3], DEV)
+    text, buttons = app.top_report()
+    assert text.index(NEWDEV) < text.index(DEV)               # 3 migrations avant 1
+    assert "🎓 3 — non suivi" in text and "✅ suivi (Alice)" in text
+    assert buttons == [[(f"➕ Suivre {NEWDEV[:4]}…{NEWDEV[-4:]} (3 migrations)", f"adddev|{NEWDEV}")]]
