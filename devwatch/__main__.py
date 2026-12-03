@@ -11,8 +11,6 @@ from logging.handlers import RotatingFileHandler
 
 import httpx
 
-from .chains.evm import EVM_CHAINS, EvmAdapter
-from .chains.evm_tx import EvmRPC
 from .chains.solana import SolanaAdapter
 from .chains.solana_tx import SolanaRPC
 from .config import Settings, load_settings
@@ -57,12 +55,6 @@ def build_adapters(s: Settings, db: Database, http: httpx.AsyncClient) -> list:
         adapters.append(SolanaAdapter(rpc, sol.min_funding, sol.pumpportal,
                                       sol.max_subscriptions_per_connection, sol.max_connections,
                                       declared_check_s=sol.check_declared_creator_s))
-    for name, info in EVM_CHAINS.items():
-        c = getattr(s.chains, name)
-        if c.enabled and c.rpc_url:
-            explorer = None if not c.explorer_url else ("" if c.explorer_url == "aucun" else c.explorer_url)
-            adapters.append(EvmAdapter(info, EvmRPC(c.rpc_url, http, c.max_rps), c.min_funding, c.poll_s,
-                                       explorer))
     return adapters
 
 

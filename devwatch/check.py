@@ -9,7 +9,6 @@ from pathlib import Path
 import httpx
 import websockets
 
-from .chains.evm import EVM_CHAINS
 from .config import Settings
 from .db import Database, address_family
 
@@ -88,24 +87,6 @@ async def check_solana(http, s: Settings) -> list[Result]:
     return out
 
 
-async def check_evm(http, s: Settings) -> list[Result]:
-    out = []
-    for name, info in EVM_CHAINS.items():
-        c = getattr(s.chains, name)
-        if not c.enabled:
-            continue
-        try:
-            chain_id = int(await _rpc(http, c.rpc_url, "eth_chainId"), 16)
-            if chain_id != info.chain_id:
-                out.append(Result(FAIL, info.label, f"le RPC répond pour la chaîne {chain_id}, pas "
-                                                    f"{info.chain_id} : mauvaise adresse dans config.yaml ?"))
-            else:
-                out.append(Result(OK, info.label, "RPC joignable"))
-        except Exception as e:
-            out.append(Result(FAIL, info.label, f"RPC injoignable ({e}). Change rpc_url ou mets enabled: false."))
-    return out
-
-
 async def check_data(http, s: Settings) -> list[Result]:
     out = []
     for name, url in (("DexScreener", "https://api.dexscreener.com/tokens/v1/solana/"
@@ -157,7 +138,7 @@ def check_local(s: Settings) -> list[Result]:
 async def run_checks(s: Settings) -> list[Result]:
     results = check_local(s)
     async with httpx.AsyncClient(headers={"User-Agent": "devwatch/1.0"}) as http:
-        for group in await asyncio.gather(check_telegram(http, s), check_solana(http, s), check_evm(http, s),
+        for group in await asyncio.gather(check_telegram(http, s), check_solana(http, s),
                                           check_data(http, s)):
             results += group
     return results

@@ -1,19 +1,17 @@
 """Commande /qui : retrouver qui a lancé un token et dire si c'est un bon dev."""
 import asyncio
 
-from devwatch.chains.evm import EVM_CHAINS, EvmAdapter
 from devwatch.core import DevWatch
 from devwatch.db import Database
 from devwatch.discovery import Verdict
 
-from .fakes import FakeEvmAdapter, FakeTelegram, quick_settings
-from .test_evm import FakeEvmRPC
+from .fakes import FakeAdapter, FakeTelegram, quick_settings
 
 DEV = "GoodDevAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 TOKEN = "TokenAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAApump"
 
 
-class FakeSol(FakeEvmAdapter):
+class FakeSol(FakeAdapter):
     name, label, family, native = "solana", "Solana", "solana", "SOL"
     geckoterminal_id = "solana"
 
@@ -79,21 +77,3 @@ def test_who_not_found():
     text, buttons = asyncio.run(app.who_report(TOKEN))
     assert "pas trouvé" in text and buttons == []
 
-
-def test_evm_token_creator_found_on_chain():
-    rpc = FakeEvmRPC(head=2000)
-    token = "0x00000000000000000000000000000000000000f5"
-    creator = "0x00000000000000000000000000000000000000c7"
-    rpc.created_at = {token: 1990}
-    rpc.blocks = {1990: [{"from": "0xother", "hash": "0xa"}, {"from": creator, "hash": "0xb"}]}
-    rpc.receipts = {"0xa": {"logs": []}, "0xb": {"contractAddress": token, "logs": []}}
-    orig = rpc.batch
-
-    async def batch(calls):
-        if calls and calls[0][0] == "eth_getTransactionReceipt":
-            return [rpc.receipts.get(p[0]) for _, p in calls]
-        return await orig(calls)
-    rpc.batch = batch
-    adapter = EvmAdapter(EVM_CHAINS["robinhood"], rpc, 0.02, 4)
-    assert asyncio.run(adapter.token_creator(token)) == creator
-    assert asyncio.run(adapter.token_creator("0x00000000000000000000000000000000000000ff")) is None   # pas un contrat

@@ -4,7 +4,7 @@ import time
 from devwatch.db import Database
 from devwatch.stats import refresh_recent_aths, update_dev_history
 
-from .fakes import FakeEvmAdapter
+from .fakes import FakeAdapter
 from .fixtures import DEV
 
 NETS = {"solana": "solana"}
@@ -51,16 +51,16 @@ def test_ath_never_goes_down():
 
 
 def test_history_uses_each_chain_network():
-    class Creator(FakeEvmAdapter):
-        geckoterminal_id = "eth"
+    class Creator(FakeAdapter):
+        geckoterminal_id = "solana"
 
         async def find_created_tokens(self, wallet, max_tx):
-            return [("0xaaa", 1.0), ("0xbbb", 2.0)]
+            return [("TokAAA", 1.0), ("TokBBB", 2.0)]
 
     db = Database(":memory:")
-    w = "0xabcdef0123456789abcdef0123456789abcdef01"
+    w = "BobDevQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
     db.upsert_dev(w)
-    gecko = FakeGecko({"0xaaa": 2_000_000})
+    gecko = FakeGecko({"TokAAA": 2_000_000})
     res = asyncio.run(update_dev_history(db, [Creator()], gecko, w, 100, 10, 1_000_000))
     assert res["tokens"] == 2 and res["big"] == 1
-    assert ("eth", "0xaaa") in gecko.asked
+    assert ("solana", "TokAAA") in gecko.asked

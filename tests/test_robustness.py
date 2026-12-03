@@ -1,5 +1,5 @@
 """Robustesse : messages Telegram longs ou refusés, file d'attente, flux muet, alarme des flux,
-récap quotidien, fiche d'un dev, course « wallet relié qui crée tout de suite » sur EVM."""
+récap quotidien, fiche d'un dev."""
 import asyncio
 import json
 import time
@@ -7,14 +7,12 @@ import time
 import websockets
 
 from devwatch.chains.base import StreamHealth
-from devwatch.chains.evm import EVM_CHAINS, EvmAdapter
 from devwatch.chains.solana_ws import run_pumpportal
 from devwatch.core import DevWatch
 from devwatch.db import Database
 from devwatch.telegram import MAX_LEN, Telegram, split_message
 
-from .fakes import FakeEvmAdapter, FakeTelegram, drain, quick_settings
-from .test_evm import DEV as EVM_DEV, NEW as EVM_NEW, FakeEvmRPC
+from .fakes import FakeAdapter, FakeTelegram, quick_settings
 
 
 # ---------------------------------------------------------------- Telegram
@@ -113,7 +111,7 @@ def test_pumpportal_reconnects_when_silent():
 
 # ---------------------------------------------------------------- alarme des flux
 
-class HealthAdapter(FakeEvmAdapter):
+class HealthAdapter(FakeAdapter):
     def __init__(self):
         super().__init__()
         self.h = StreamHealth("RPC test")
@@ -142,91 +140,37 @@ def test_stream_alarm_once_then_recovery():
 
 def make_app():
     db = Database(":memory:")
-    db.upsert_dev("0xabcdef0123456789abcdef0123456789abcdef01", "Bob", "dev", "très fort")
-    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[FakeEvmAdapter()])
+    db.upsert_dev("BobDevQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "Bob", "dev", "très fort")
+    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[FakeAdapter()])
     asyncio.run(app.sync_watchers())
     return app
 
 
 def test_daily_recap_and_dev_card():
     app = make_app()
-    dev = "0xabcdef0123456789abcdef0123456789abcdef01"
+    dev = "BobDevQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
     db = app.db
-    db.claim_alert("ethereum", "0xtok", "0xnew", dev, "rpc")
-    db.finish_alert("ethereum", "0xtok", "Chien", "DOG", "msg", 10_000, 7)
-    db.update_alert("ethereum", "0xtok", last_mcap_usd=35_000)
-    db.add_link("ethereum", "0x2222222222222222222222222222222222222222", dev, dev, 1, 0.5, "0xh", 30)
-    db.upsert_dev_token("ethereum", dev, "0xold", "Ancien", "OLD", ath_usd=3e6)
+    db.claim_alert("solana", "TokDOGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", "NewWaLLetRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", dev, "rpc")
+    db.finish_alert("solana", "TokDOGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", "Chien", "DOG", "msg", 10_000, 7)
+    db.update_alert("solana", "TokDOGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", last_mcap_usd=35_000)
+    db.add_link("solana", "NewWaLLetRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", dev, dev, 1, 0.5, "sigH", 30)
+    db.upsert_dev_token("solana", dev, "TokOLDXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", "Ancien", "OLD", ath_usd=3e6)
     recap = app.daily_recap()
     assert "1 alerte(s)" in recap and "DOG" in recap and "×3,5" in recap and "Bob" in recap
     assert "Nouveaux wallets financés par des devs suivis : 1" in recap
     card = app.dev_card(dev)
-    assert "Bob" in card and "très fort" in card and "Ethereum" in card
+    assert "Bob" in card and "très fort" in card and "Solana" in card
     assert "OLD" in card and "3,0 M$" in card
-    assert "0x2222" in card and "Chien" in card
-    assert "pas suivi" in app.dev_card("0x9999999999999999999999999999999999999999")
+    assert "NewWaLLet" in card and "Chien" in card
+    assert "pas suivi" in app.dev_card("AutreWaLLetSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS")
 
 
-def test_ignore_destinations_case_insensitive():
+def test_ignore_destinations():
     app = make_app()
-    app.s.funding.ignore_destinations = ["0x2222222222222222222222222222222222222222".upper().replace("0X", "0x")]
-    asyncio.run(app.on_funding("ethereum", "0xabcdef0123456789abcdef0123456789abcdef01",
-                               "0x2222222222222222222222222222222222222222", 1.0, "0xh"))
-    assert app.identity("ethereum", "0x2222222222222222222222222222222222222222") is None
-
-
-# ---------------------------------------------------------------- EVM : wallet relié qui crée aussitôt
-
-def test_evm_new_wallet_creating_before_next_poll_is_caught():
-    """Le dev finance un wallet neuf, qui crée son token AVANT la vérification suivante.
-    Sans le nonce relevé au moment du lien, cette création passerait inaperçue."""
-    rpc = FakeEvmRPC()
-    token = "0x00000000000000000000000000000000000000e9"
-    rpc.dev_nonce_at = {0: 3, 1010: 4}
-    rpc.blocks = {1010: [{"from": EVM_DEV, "hash": "0xf1", "to": EVM_NEW, "value": hex(10 ** 17), "input": "0x"}],
-                  1015: [{"from": EVM_NEW, "hash": "0xc1", "to": None, "value": "0x0", "input": "0x6080"}]}
-    rpc.receipts = {"0xc1": {"status": "0x1", "contractAddress": token, "logs": []}}
-    rpc.created_at = {token: 1015}
-    rpc.tokens = {token: ("Vite", "FAST")}
-    new_nonce = {"v": 0}
-    orig_nonce = rpc.nonce
-
-    async def nonce(address, block="latest"):
-        if address == EVM_NEW:
-            b = rpc.head if block == "latest" else block
-            return new_nonce["v"] if b >= 1015 else 0
-        return await orig_nonce(address, block)
-    rpc.nonce = nonce
-
-    async def batch(calls):
-        out = []
-        for m, p in calls:
-            if m == "eth_getTransactionCount" and p[0] == EVM_NEW:
-                b = rpc.head if p[1] == "latest" else int(p[1], 16)
-                out.append(hex(new_nonce["v"] if b >= 1015 else 0))
-            else:
-                out += await FakeEvmRPC.batch(rpc, [(m, p)])
-        return out
-    rpc.batch = batch
-
-    db = Database(":memory:")
-    db.upsert_dev(EVM_DEV, "Bob")
-    adapter = EvmAdapter(EVM_CHAINS["robinhood"], rpc, 0.02, 4)
-    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[adapter])
-
-    async def go():
-        await app.sync_watchers()
-        rpc.head = 1000
-        await adapter.poll_once()            # référence
-        rpc.head = 1012
-        await adapter.poll_once()            # voit le financement -> lien, wallet neuf surveillé
-        await drain(app)
-        new_nonce["v"] = 1                   # le nouveau wallet crée son token au bloc 1015…
-        rpc.head = 1020
-        await adapter.poll_once()            # …et la vérification suivante le retrouve
-        await drain(app)
-    asyncio.run(go())
-    assert any("$FAST" in m and "Nouveau wallet probable de Bob" in m for m in app.tg.sent)
+    app.s.funding.ignore_destinations = ["NewWaLLetRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR"]
+    asyncio.run(app.on_funding("solana", "BobDevQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+                               "NewWaLLetRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", 1.0, "sigH"))
+    assert app.identity("solana", "NewWaLLetRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR") is None
 
 
 # ---------------------------------------------------------------- commande check

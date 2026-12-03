@@ -8,12 +8,11 @@ from devwatch.config import Settings
 from devwatch.core import DevWatch
 from devwatch.db import Database
 
-from .fakes import FakeEvmAdapter, FakeRPC, FakeTelegram, FakeWatcher, drain
+from .fakes import FakeRPC, FakeTelegram, FakeWatcher, drain
 from .fixtures import (CREATE_LOGS, DEV, MINT, NEW, NEW2, OTHER, REAL_CHAIN_FINAL, REAL_CHAIN_SOURCE,
                        SWAP_LOGS, TRANSFER_LOGS, create_tx, load_real, pumpportal_create, transfer_tx)
 
-EVM_DEV = "0xabcdef0123456789abcdef0123456789abcdef01"
-EVM_NEW = "0x1111111111111111111111111111111111111111"
+BOB = "BobDevQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
 
 
 def make_app(rpc=None, extra_adapters=(), pumpportal=False, **funding):
@@ -197,23 +196,6 @@ def test_creation_not_signed_by_watched_wallet_is_ignored():
     assert app.tg.sent == []
 
 
-# ---------------------------------------------------------------- multi-chaînes
-
-def test_core_works_with_another_chain():
-    evm = FakeEvmAdapter()
-    app = make_app(extra_adapters=[evm])
-    app.db.upsert_dev(EVM_DEV, "Bob")
-    run(app.sync_watchers())
-    assert EVM_DEV in evm.watching and EVM_DEV not in sol(app).watching
-    assert DEV in sol(app).watching and DEV not in evm.watching
-    run(app.on_funding("ethereum", EVM_DEV, EVM_NEW.upper().replace("0X", "0x"), 0.5, "0xtx"))
-    ident = app.identity("ethereum", EVM_NEW)
-    assert ident is not None and ident.root_dev == EVM_DEV
-    assert "0,50 ETH" in app.tg.sent[-1] and "Ethereum" in app.tg.sent[-1]
-    run(app.on_funding("ethereum", EVM_DEV, "0x2222222222222222222222222222222222222222", 0.01, "0xtx2"))
-    assert app.identity("ethereum", "0x2222222222222222222222222222222222222222") is None  # < min
-
-
 # ---------------------------------------------------------------- commandes
 
 def test_commands_add_list_delete():
@@ -226,12 +208,6 @@ def test_commands_add_list_delete():
     assert "Supprimé" in run(app.handle_command("/deldev", [w]))
     assert w not in sol(app).watching
     assert "Usage" in run(app.handle_command("/adddev", ["nimportequoi"]))
-
-
-def test_add_evm_dev_without_evm_chain_is_kept_for_later():
-    app = make_app()
-    r = run(app.handle_command("/adddev", [EVM_DEV, "Bob"]))
-    assert "aucune chaîne de ce type" in r and app.db.get_dev(EVM_DEV) is not None
 
 
 def test_stats_command_runs_in_background(monkeypatch):
@@ -379,21 +355,16 @@ def test_alert_has_buttons_and_delete_needs_confirmation():
     assert "carte" not in run(app.handle_command("/dev", [DEV]))
 
 
-def test_stats_on_evm_explains_limitation():
-    app = make_app()
-    assert "pas encore disponible" in run(app.handle_command("/stats", [EVM_DEV]))
-
-
 def test_export_roundtrips_through_devs_yaml(tmp_path):
     import html
     import re
     import yaml
     app = make_app()
-    app.db.upsert_dev(EVM_DEV, 'Bob "le dev"', "dev", "notes")
+    app.db.upsert_dev(BOB, 'Bob "le dev"', "dev", "notes")
     txt = run(app.handle_command("/export", []))
     data = yaml.safe_load(html.unescape(re.search(r"<pre>(.*)</pre>", txt, re.S).group(1)))
     wallets = {d["wallet"]: d for d in data["devs"]}
-    assert wallets[DEV]["categorie"] == "personnalite" and wallets[EVM_DEV]["nom"] == "Bob le dev"
+    assert wallets[DEV]["categorie"] == "personnalite" and wallets[BOB]["nom"] == "Bob le dev"
 
 
 def test_several_fresh_wallets_funded_at_once_give_one_launch_signal():

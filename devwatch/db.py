@@ -1,8 +1,7 @@
 """Base SQLite : devs suivis, wallets reliés, tokens des devs, alertes et leur suivi.
 
-Chaque wallet relié, token et alerte est rattaché à une chaîne (solana, ethereum…).
-Un dev est rattaché à une *famille* d'adresses : une adresse Solana n'existe que sur
-Solana ; une adresse EVM (0x…) est la même sur Ethereum et Robinhood Chain.
+Chaque wallet relié, token et alerte est rattaché à une chaîne (aujourd'hui : solana).
+Un dev est rattaché à une *famille* d'adresses (aujourd'hui : solana).
 """
 from __future__ import annotations
 
@@ -94,23 +93,20 @@ CATEGORIES = {
 }
 
 _SOLANA_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
-_EVM_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
 
 def address_family(addr: str) -> str | None:
-    """'solana', 'evm' ou None si l'adresse n'est pas valide."""
+    """'solana', ou None si l'adresse n'est pas valide."""
     addr = (addr or "").strip()
-    if _EVM_RE.match(addr):
-        return "evm"
     if _SOLANA_RE.match(addr):
         return "solana"
     return None
 
 
 def normalize_address(addr: str) -> str:
-    """Les adresses EVM ne dépendent pas de la casse : on les met en minuscules."""
+    """Adresse nettoyée (espaces retirés). Les adresses Solana dépendent de la casse."""
     addr = (addr or "").strip()
-    return addr.lower() if _EVM_RE.match(addr) else addr
+    return addr
 
 
 @dataclass
@@ -292,7 +288,7 @@ class Database:
 
     def watched(self, chains: dict[str, str], now: float | None = None) -> dict[tuple[str, str], Identity]:
         """Tous les wallets à surveiller, par (chaîne, wallet).
-        `chains` = {nom de chaîne: famille}, par ex. {"solana": "solana", "ethereum": "evm"}."""
+        `chains` = {nom de chaîne: famille}, par ex. {"solana": "solana"}."""
         now = now or time.time()
         out: dict[tuple[str, str], Identity] = {}
         for r in self.conn.execute("SELECT wallet, family FROM devs"):

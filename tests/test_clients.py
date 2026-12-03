@@ -1,4 +1,4 @@
-"""Clients HTTP (RPC Solana, RPC EVM, GeckoTerminal, DexScreener, métadonnées, prix du SOL)
+"""Clients HTTP (RPC Solana, GeckoTerminal, DexScreener, métadonnées, prix du SOL)
 testés avec le transport simulé de httpx : aucun accès à internet."""
 import asyncio
 import json
@@ -6,7 +6,6 @@ import json
 import httpx
 import pytest
 
-from devwatch.chains.evm_tx import EvmRPC
 from devwatch.chains.solana_tx import CreditBudgetExceeded, SolanaRPC
 from devwatch.config import Settings
 from devwatch.market import (DexScreener, GeckoTerminal, SolPrice, best_pairs, extract_links,
@@ -17,7 +16,7 @@ from devwatch.market import (DexScreener, GeckoTerminal, SolPrice, best_pairs, e
 def no_sleep(monkeypatch):
     async def fast(_):
         return None
-    for mod in ("devwatch.chains.solana_tx", "devwatch.chains.evm_tx", "devwatch.market"):
+    for mod in ("devwatch.chains.solana_tx", "devwatch.market"):
         monkeypatch.setattr(f"{mod}.asyncio.sleep", fast)
 
 
@@ -92,43 +91,6 @@ def test_public_rpc_has_no_das():
             assert rpc.ws_url.startswith("wss://api.mainnet-beta")
             return await rpc.get_asset("x")      # pas d'appel réseau : renvoie None directement
     assert run(go()) is None
-
-
-# ---------------------------------------------------------------- RPC EVM
-
-def test_evm_batch_keeps_order_and_tolerates_errors():
-    def handler(req):
-        body = json.loads(req.content)
-        out = []
-        for c in reversed(body):           # le serveur répond dans le désordre
-            if c["params"] and c["params"][0] == "bad":
-                out.append({"id": c["id"], "error": {"message": "x"}})
-            else:
-                out.append({"id": c["id"], "result": f"r-{c['params'][0]}"})
-        return httpx.Response(200, json=out)
-
-    async def go():
-        async with client(handler) as http:
-            rpc = EvmRPC("https://evm.test", http, max_rps=1000)
-            return await rpc.batch([("eth_call", ["a"]), ("eth_call", ["bad"]), ("eth_call", ["c"])], chunk=2)
-    assert run(go()) == ["r-a", None, "r-c"]
-
-
-def test_evm_helpers():
-    def handler(req):
-        m = json.loads(req.content)["method"]
-        res = {"eth_blockNumber": "0x10", "eth_getTransactionCount": "0x3", "eth_getCode": "0x",
-               "eth_call": None}[m]
-        if m == "eth_call":
-            return httpx.Response(200, json={"error": {"message": "execution reverted"}})
-        return httpx.Response(200, json={"result": res})
-
-    async def go():
-        async with client(handler) as http:
-            rpc = EvmRPC("https://evm.test", http, max_rps=1000)
-            return (await rpc.block_number(), await rpc.nonce("0x1", 5), await rpc.code("0x1"),
-                    await rpc.eth_call("0x1", "0x"))
-    assert run(go()) == (16, 3, "0x", None)
 
 
 # ---------------------------------------------------------------- métadonnées
@@ -224,10 +186,10 @@ def test_dexscreener_batches_of_30_and_best_pair():
 
 
 def test_best_pairs_picks_most_liquid_and_ignores_others():
-    pairs = [{"baseToken": {"address": "0xAbC"}, "marketCap": 1, "liquidity": {"usd": 10}},
-             {"baseToken": {"address": "0xabc"}, "fdv": 9, "liquidity": {"usd": 99}, "priceUsd": "2"},
+    pairs = [{"baseToken": {"address": "TokA"}, "marketCap": 1, "liquidity": {"usd": 10}},
+             {"baseToken": {"address": "TokA"}, "fdv": 9, "liquidity": {"usd": 99}, "priceUsd": "2"},
              {"baseToken": {"address": "autre"}, "marketCap": 5}]
-    assert best_pairs(pairs, ["0xabc"]) == {"0xabc": {"mcap_usd": 9.0, "liquidity_usd": 99.0, "price_usd": 2.0}}
+    assert best_pairs(pairs, ["TokA"]) == {"TokA": {"mcap_usd": 9.0, "liquidity_usd": 99.0, "price_usd": 2.0}}
 
 
 def test_metadata_never_fetched_from_local_or_private_addresses():
@@ -276,19 +238,3 @@ def test_check_telegram_cases():
     assert [x.status for x in r] == [OK, OK]
     empty = Settings()
     assert run(go(make(200, 200), empty))[0].status == FAIL
-
-
-def test_check_evm_detects_wrong_chain():
-    from devwatch.check import FAIL, OK, check_evm
-    s = Settings()
-
-    def handler(req):
-        chain = "0x1" if "publicnode" in str(req.url) else "0x2105"     # Robinhood répond comme Base : erreur
-        return httpx.Response(200, json={"result": chain})
-
-    async def go():
-        async with client(handler) as http:
-            return await check_evm(http, s)
-    r = {x.what: x for x in run(go())}
-    assert r["Ethereum"].status == OK
-    assert r["Robinhood Chain"].status == FAIL and "4663" in r["Robinhood Chain"].detail

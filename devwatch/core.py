@@ -319,7 +319,8 @@ class DevWatch:
                      f"{sum(1 for i in self.watched.values() if i.hops > 0)}")
         problems = [h.name for a in self.adapters.values() for h in a.health() if not h.connected]
         lines.append("🩺 Flux : " + ("tout fonctionne" if not problems else "coupés : " + ", ".join(problems)))
-        if "solana" in self.adapters and getattr(self.adapters["solana"].rpc, "on_credits", None):
+        sol_rpc = getattr(self.adapters.get("solana"), "rpc", None)
+        if getattr(sol_rpc, "on_credits", None):
             lines.append(f"Crédits Helius aujourd'hui : {self.db.credits_today()}")
         return "\n".join(lines)
 
@@ -504,13 +505,6 @@ class DevWatch:
             if not creators and adapter.geckoterminal_id:
                 dev = await self.gecko.token_developer(adapter.geckoterminal_id, token)
                 creators = [normalize_address(dev)] if dev else []
-            if not creators and hasattr(adapter, "token_creator"):
-                try:
-                    dev = await adapter.token_creator(token)
-                except Exception as e:
-                    log.info("%s : créateur de %s introuvable sur la chaîne : %s", adapter.label, token, e)
-                    dev = None
-                creators = [dev] if dev else []
             if creators:
                 return adapter.name, creators
         return None, []
@@ -577,7 +571,7 @@ class DevWatch:
             return HELP
         if cmd in ("/adddev", "/addperso"):
             if not args or address_family(args[0]) is None:
-                return f"Usage : {cmd} &lt;wallet&gt; [nom] (adresse Solana ou 0x…)"
+                return f"Usage : {cmd} &lt;wallet&gt; [nom] (adresse Solana)"
             wallet = normalize_address(args[0])
             category = "personnalite" if cmd == "/addperso" else "dev"
             name = " ".join(args[1:])
@@ -606,10 +600,6 @@ class DevWatch:
             if not args or address_family(args[0]) is None:
                 return "Usage : /stats &lt;wallet&gt;"
             wallet = normalize_address(args[0])
-            if address_family(wallet) == "evm":
-                return ("L'historique des devs n'est pas encore disponible sur Ethereum / Robinhood Chain "
-                        "(il n'existe pas de source gratuite fiable pour lister les tokens d'un wallet). "
-                        "Le dev reste bien surveillé en direct.")
             if self.gecko is None or not self.adapters_for(wallet):
                 return "Historique indisponible pour cette adresse (chaîne non active)."
             if wallet in self._stats_running:

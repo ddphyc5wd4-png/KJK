@@ -89,14 +89,14 @@ class FakeWatcher:
         pass
 
 
-class FakeEvmAdapter(ChainAdapter):
-    """Adaptateur minimal, pour vérifier que le cœur ne dépend pas de Solana."""
-    name = "ethereum"
-    label = "Ethereum"
-    family = "evm"
-    native = "ETH"
+class FakeAdapter(ChainAdapter):
+    """Adaptateur minimal (sans réseau) pour tester le cœur du bot."""
+    name = "solana"
+    label = "Solana"
+    family = "solana"
+    native = "SOL"
     min_funding = 0.05
-    dexscreener_id = "ethereum"
+    dexscreener_id = "solana"
 
     def __init__(self, fresh=True):
         super().__init__()

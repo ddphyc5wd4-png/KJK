@@ -167,42 +167,21 @@
   le récap, `/semaine`) : meilleures alertes, classement, suggestions « à ne plus suivre » (3 alertes
   ou plus en 30 j sans ×2) avec bouton.
 
+- **2026-12-03** — **Ethereum et Robinhood Chain retirés** (décision du propriétaire : Solana
+  uniquement). Supprimés : `chains/evm.py`, `chains/evm_tx.py`, réglages, vérifications `check`,
+  recherche EVM de `/qui`, adresses `0x…`, tests EVM. L'architecture par adaptateurs
+  (`chains/base.py`) reste en place. Le code EVM est récupérable dans l'historique git (commit
+  e8df2af et précédents). Petit défaut corrigé au passage : le récap quotidien supposait que
+  l'adaptateur Solana avait un client RPC.
+
 ## État
-- 133 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
-- Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
+- 115 tests automatiques OK (Solana uniquement), `ruff` propre, couverture ~77 % (dont des données réelles Solana dans `tests/data/`).
+- Testé en direct : financements et créations Solana (pump.fun, letsbonk), PumpPortal, créateur déclaré, `/qui`.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.
 
-## Multi-chaînes : ce qu'on sait (recherche du 2026-12-02)
-- **Ethereum**, **Robinhood Chain** et **Elysium** sont tous EVM, donc **un seul adaptateur
-  EVM** avec un réglage par chaîne.
-  - Robinhood Chain : L2 Arbitrum Orbit, gas en ETH, mainnet depuis le 1er juillet 2026,
-    chain ID 4663, RPC public `https://rpc.mainnet.chain.robinhood.com` (limité).
-  - Elysium (Kinetiq) : L2 Arbitrum Orbit qui règle sur HyperEVM, gas en HYPE, mainnet
-    public depuis le 9 novembre 2026, blocs d'environ 0,1 s. QuickNode donne le RPC
-    `https://rpc.elysium.kinetiq.xyz` et le chain ID 99901 (**à vérifier** sur la doc Kinetiq,
-    les sources se contredisent).
-- Difficultés prévues pour l'EVM :
-  - les envois d'ETH ou de HYPE n'émettent pas de logs : il faut lire chaque bloc
-    (`eth_getBlockByNumber` avec les transactions) et filtrer par expéditeur. C'est lourd
-    sur Elysium (10 blocs/s) avec un RPC public ;
-  - la création de token se voit soit comme un déploiement de contrat (`to = null`) par le
-    wallet suivi, soit comme un événement de la « factory » d'un launchpad ;
-  - wallet neuf = `eth_getTransactionCount` (nonce) proche de 0, mais un wallet qui
-    a seulement *reçu* a un nonce de 0 : c'est ce qu'on veut ;
-  - sources gratuites à évaluer : RPC publics, offres gratuites Alchemy / QuickNode /
-    Chainstack, Etherscan API V2 (multi-chaînes ?), GeckoTerminal / DexScreener pour les
-    identifiants de réseau.
-
 ## Idées en attente (par priorité)
-0. Tester le Dockerfile sur une machine avec Docker.
-1. EVM : historique d'un dev (`/stats`) et découverte automatique. Piste : GeckoTerminal donne
-   `developer_address` sur les nouveaux tokens ; Blockscout (Robinhood) a une API, mais il faut
-   une clé gratuite. EVM : suivre aussi le prix de l'ETH et du HYPE pour la mcap en $.
-2. EVM : envois qui passent par un contrat (multisend, bridge) : non détectés.
-2b. Découverte : partir aussi des tokens dont l'ATH (et pas seulement la mcap actuelle) dépasse
-   1 M$ ; GeckoTerminal donne `developer_address` sur toutes les chaînes, ce qui sera utile pour l'EVM.
-3. Liste d'exchanges connus : un dev qui retire depuis un exchange vers un wallet neuf est
-   aujourd'hui invisible. On pourrait au moins le signaler si le retrait a lieu juste avant
-   une création… (difficile).
-4. Dockerfile pour un VPS.
+1. Découverte : partir aussi des tokens dont l'ATH (pas seulement la mcap actuelle) dépasse 1 M$.
+2. Liste d'exchanges connus : un dev qui retire depuis un exchange vers un wallet neuf est invisible.
+3. Tester le Dockerfile sur une machine avec Docker.
+4. Capturer d'autres plateformes Solana (Meteora DBC, Raydium LaunchLab hors letsbonk…) pour les tests.

@@ -6,10 +6,10 @@ from devwatch.core import DevWatch
 from devwatch.db import Database
 from devwatch.performance import dev_performance, dev_score, peak_multiple
 
-from .fakes import FakeEvmAdapter, FakeTelegram, quick_settings
+from .fakes import FakeAdapter, FakeTelegram, quick_settings
 
-GOOD = "0x1111111111111111111111111111111111111111"
-BAD = "0x2222222222222222222222222222222222222222"
+GOOD = "GoodDevAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+BAD = "BadDevBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
 
 def alert(ref, peak, collapsed=0, sold=0, muted=0):
@@ -46,25 +46,25 @@ def make():
     db = Database(":memory:")
     db.upsert_dev(GOOD, "Bon")
     db.upsert_dev(BAD, "Mauvais")
-    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[FakeEvmAdapter()])
+    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[FakeAdapter()])
     asyncio.run(app.sync_watchers())
     return app
 
 
 def add_alert(db, token, root, ref, peak, name, days_ago=1):
-    db.claim_alert("ethereum", token, "0xc", root, "rpc")
-    db.finish_alert("ethereum", token, name, name[:3].upper(), "", ref, 7)
-    db.update_alert("ethereum", token, peak_mcap_usd=peak)
+    db.claim_alert("solana", token, "Createur", root, "rpc")
+    db.finish_alert("solana", token, name, name[:3].upper(), "", ref, 7)
+    db.update_alert("solana", token, peak_mcap_usd=peak)
     db.conn.execute("UPDATE alerts SET created_at=? WHERE token=?", (time.time() - days_ago * 86400, token))
     db.conn.commit()
 
 
 def test_weekly_report_ranks_and_suggests():
     app = make()
-    add_alert(app.db, "0xa1", GOOD, 20_000, 160_000, "Fusée")
-    add_alert(app.db, "0xa2", GOOD, 20_000, 50_000, "Lune")
+    add_alert(app.db, "TokFusee", GOOD, 20_000, 160_000, "Fusée")
+    add_alert(app.db, "TokLune", GOOD, 20_000, 50_000, "Lune")
     for i in range(3):
-        add_alert(app.db, f"0xb{i}", BAD, 20_000, 22_000, f"Plat{i}")
+        add_alert(app.db, f"TokPlat{i}", BAD, 20_000, 22_000, f"Plat{i}")
     text, buttons = app.weekly_report()
     assert "5 alerte(s)" in text and "2 à ×2+" in text
     assert text.index("Fusée") < text.index("Lune")                 # classées par multiple

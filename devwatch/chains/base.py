@@ -37,9 +37,9 @@ class StreamHealth:
 
 
 class ChainAdapter(ABC):
-    name: str = ""               # identifiant interne : "solana", "ethereum", "robinhood"
-    label: str = ""              # nom affiché : "Solana", "Ethereum"…
-    family: str = ""             # "solana" ou "evm" (format des adresses)
+    name: str = ""               # identifiant interne : "solana" (d'autres chaînes pourraient être ajoutées)
+    label: str = ""              # nom affiché : "Solana"
+    family: str = ""             # format des adresses : "solana"
     native: str = ""             # monnaie native : "SOL", "ETH"
     min_funding: float = 0.0     # montant minimum (en monnaie native) pour suivre un wallet financé
     dexscreener_id: str | None = None

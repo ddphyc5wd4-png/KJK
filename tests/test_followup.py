@@ -5,7 +5,7 @@ from devwatch.core import DevWatch
 from devwatch.db import Database
 from devwatch.followup import FollowUp, dev_sell_event, price_events
 
-from .fakes import FakeEvmAdapter, FakeTelegram
+from .fakes import FakeAdapter, FakeTelegram
 
 MULTS = [2, 5, 10]
 
@@ -52,7 +52,7 @@ class FakeDS:
                 for t in tokens if t in self.mcap}
 
 
-class BalanceAdapter(FakeEvmAdapter):
+class BalanceAdapter(FakeAdapter):
     def __init__(self):
         super().__init__()
         self.balance = 1000.0
@@ -65,18 +65,18 @@ def test_followup_end_to_end():
     db = Database(":memory:")
     adapter = BalanceAdapter()
     app = DevWatch(Settings(), db, FakeTelegram(), http=None, adapters=[adapter])
-    db.claim_alert("ethereum", "0xtok", "0xcreator", "0xdev", "rpc")
-    db.finish_alert("ethereum", "0xtok", "Chien", "DOG", "msg", 10_000, track_days=7)
+    db.claim_alert("solana", "TokDOGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", "NewWaLLetRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "BobDevQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "rpc")
+    db.finish_alert("solana", "TokDOGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", "Chien", "DOG", "msg", 10_000, track_days=7)
     ds = FakeDS()
     fu = FollowUp(app, ds, FollowupCfg())
 
     async def go():
-        ds.mcap["0xtok"] = 25_000
+        ds.mcap["TokDOGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"] = 25_000
         await fu.check_prices_once()          # ×2
         await fu.check_dev_balances_once()    # 1er relevé = référence
         adapter.balance = 300.0
         await fu.check_dev_balances_once()    # 70 % vendus -> palier 50
-        ds.mcap["0xtok"] = 3_000
+        ds.mcap["TokDOGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"] = 3_000
         await fu.check_prices_once()          # −88 % depuis le plus haut
         await fu.check_prices_once()          # rien de nouveau
     asyncio.run(go())

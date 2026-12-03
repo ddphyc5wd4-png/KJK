@@ -6,7 +6,6 @@ from devwatch.db import Database, address_family, normalize_address
 from .fixtures import DEV, NEW, NEW2
 
 CHAINS = {"solana": "solana"}
-EVM_DEV = "0xAbCdEf0123456789abcdef0123456789ABCDEF01"
 
 
 def db():
@@ -15,10 +14,10 @@ def db():
 
 def test_address_families():
     assert address_family("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU") == "solana"
-    assert address_family(EVM_DEV) == "evm"
+    assert address_family("0xAbCdEf0123456789abcdef0123456789ABCDEF01") is None   # plus d'EVM
     assert address_family("pas une adresse") is None
     assert address_family("0OIl" * 10) is None   # caractères interdits en base58
-    assert normalize_address(EVM_DEV) == EVM_DEV.lower()
+    assert normalize_address("  7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU ") == "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
 
 
 def test_dev_and_links_resolve_to_root():
@@ -32,15 +31,6 @@ def test_dev_and_links_resolve_to_root():
     assert w[("solana", DEV)].hops == 0
     assert w[("solana", NEW)].root_dev == DEV and w[("solana", NEW)].hops == 1
     assert w[("solana", NEW2)].parent == NEW and w[("solana", NEW2)].hops == 2
-
-
-def test_evm_dev_is_watched_on_every_evm_chain_only():
-    d = db()
-    d.upsert_dev(EVM_DEV, "Bob")
-    d.upsert_dev(DEV, "Alice")
-    w = d.watched({"solana": "solana", "ethereum": "evm", "robinhood": "evm"})
-    assert ("ethereum", EVM_DEV.lower()) in w and ("robinhood", EVM_DEV.lower()) in w
-    assert ("solana", EVM_DEV.lower()) not in w and ("ethereum", DEV) not in w
 
 
 def test_first_link_wins_and_dev_is_never_a_link():
@@ -74,7 +64,7 @@ def test_alert_deduplication_per_chain():
     d = db()
     assert d.claim_alert("solana", "tok1", NEW, DEV, "pumpportal") is True
     assert d.claim_alert("solana", "tok1", NEW, DEV, "rpc") is False
-    assert d.claim_alert("ethereum", "tok1", NEW, DEV, "rpc") is True
+    assert d.claim_alert("autrechaine", "tok1", NEW, DEV, "rpc") is True
 
 
 def test_credits_counter():

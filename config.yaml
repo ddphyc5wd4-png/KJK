@@ -47,23 +47,6 @@ chains:
     max_connections: 4
     # Requêtes par seconde (offre gratuite Helius : 10)
     max_rps: 8
-  # Chaînes EVM : le bot demande régulièrement à chaque wallet surveillé combien de
-  # transactions il a envoyées, et n'analyse que les blocs où il a agi.
-  # Ces chaînes ne coûtent rien tant qu'aucun dev avec une adresse 0x… n'est suivi.
-  ethereum:
-    enabled: true
-    rpc_url: https://ethereum-rpc.publicnode.com
-    min_funding: 0.02      # en ETH
-    poll_s: 6              # un bloc toutes les 12 s sur Ethereum
-    max_rps: 10
-    explorer_url: ""       # vide = etherscan.io
-  robinhood:
-    enabled: true
-    rpc_url: https://rpc.mainnet.chain.robinhood.com
-    min_funding: 0.02      # en ETH (le gas de Robinhood Chain est en ETH)
-    poll_s: 4
-    max_rps: 6             # le RPC public limite le débit (erreurs 429 observées au-delà)
-    explorer_url: ""       # vide = robinhoodchain.blockscout.com
 
 stats:
   # Nombre de transactions récentes d'un dev examinées pour retrouver ses tokens

@@ -33,27 +33,8 @@ class SolanaCfg:
 
 
 @dataclass
-class EvmChainCfg:
-    enabled: bool = True
-    # RPC public gratuit (ou celui d'une offre gratuite Alchemy / QuickNode… si tu en as un)
-    rpc_url: str = ""
-    # Montant minimum (en monnaie native, ETH) pour suivre un wallet financé
-    min_funding: float = 0.02
-    # Fréquence de vérification des wallets surveillés (secondes)
-    poll_s: float = 5
-    # Requêtes par seconde maximum vers ce RPC
-    max_rps: float = 10
-    # Explorateur de blocs (vide = celui par défaut ; "aucun" s'il n'en existe pas)
-    explorer_url: str = ""
-
-
-@dataclass
 class ChainsCfg:
     solana: SolanaCfg = field(default_factory=SolanaCfg)
-    ethereum: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
-        rpc_url="https://ethereum-rpc.publicnode.com", min_funding=0.02, poll_s=6))
-    robinhood: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
-        rpc_url="https://rpc.mainnet.chain.robinhood.com", min_funding=0.02, poll_s=4, max_rps=6))
 
 
 @dataclass
