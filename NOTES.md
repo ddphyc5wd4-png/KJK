@@ -78,8 +78,35 @@
 - Messages PumpPortal réels vérifiés : les champs utilisés par le bot sont corrects, et les
   créations letsbonk (`pool: bonk`) arrivent aussi.
 
+- **2026-12-03** — Elysium abandonné (décision du propriétaire). Code EVM générique conservé.
+- **2026-12-03** — **Bug** : `.gitignore` ignorait `tests/data/` (motif `data/`), donc les vraies
+  transactions de test n'étaient pas sur GitHub. Corrigé (`/data/`). Vérifié sur une copie neuve.
+- **2026-12-03** — Test en direct de 15 min (bot complet, lanceurs en série réels) : 8 alertes,
+  0 erreur. Bugs trouvés et corrigés :
+  - **PumpPortal donne parfois une mauvaise adresse de token** : pour les lancements pump.fun cotés
+    en WBTC, `mint` = l'adresse du WBTC. Le bot a alerté sur le WBTC (« ×10 », mcap 201 M$).
+    Correction : la bonding curve se calcule à partir du mint ; si elle ne correspond pas, on relit
+    la transaction. Les monnaies de cotation (SOL, USDC, USDT, WBTC) ne sont jamais alertées ;
+  - tokens « (sans nom) » quand l'alerte vient du RPC sans Helius : nom et ticker sont maintenant
+    lus sur la chaîne (extension Token-2022 ou compte Metaplex, en 1 requête), avec getAsset en
+    secours ;
+  - suivi bruité : ×10 en 30 s depuis 2 k$, « −85 % » de 2 k$ à 290 $. Les multiples se comptent
+    maintenant depuis au moins 10 k$ (`followup.min_ref_mcap_usd`), et les chutes ne sont annoncées
+    que si le token a atteint ce seuil.
+- **2026-12-03** — Robustesse :
+  - file d'attente Telegram persistante (table `outbox`), renvoi toutes les 60 s, abandon après 24 h ;
+  - messages longs découpés sans couper de balise ; renvoi en texte brut si le HTML est refusé ;
+  - PumpPortal : reconnexion si aucun message pendant 3 min (connexion « muette ») ;
+  - alarme Telegram si un flux (WS Solana, PumpPortal, RPC EVM) est coupé plus de 5 min, et
+    message quand il est rétabli ;
+  - EVM : un wallet tout juste relié qui crée son token avant la vérification suivante était raté.
+    Le nonce relevé au moment du lien sert maintenant de référence (le test échoue sans la
+    correction, ce qui a été vérifié) ;
+  - `ignore_destinations` insensible à la casse ; statistiques du dev recalculées après une alerte.
+- **2026-12-03** — Nouveautés : récap quotidien (21 h, `/recap`), fiche d'un dev (`/dev <wallet>`).
+
 ## État
-- 65 tests automatiques OK (dont des données réelles Solana et EVM dans `tests/data/`).
+- 81 tests automatiques OK (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

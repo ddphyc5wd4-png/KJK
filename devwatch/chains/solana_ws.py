@@ -8,6 +8,8 @@ from typing import Awaitable, Callable
 
 import websockets
 
+from .base import StreamHealth
+
 log = logging.getLogger(__name__)
 
 LogsCallback = Callable[[str, dict], Awaitable[None]]
@@ -28,6 +30,7 @@ class _Shard:
         self._wallet_sub: dict[str, int] = {}
         self._send_lock = asyncio.Lock()
         self.task: asyncio.Task | None = None
+        self.health = StreamHealth(f"Solana (connexion {idx})")
 
     async def _send(self, payload: dict):
         async with self._send_lock:
@@ -59,6 +62,7 @@ class _Shard:
                     for w in list(self.wallets):
                         await self.subscribe(w)
                     log.info("WS Solana #%d connecté (%d wallets)", self.idx, len(self.wallets))
+                    self.health.ok()
                     delay = 1
                     async for raw in ws:
                         await self._handle(json.loads(raw))
@@ -68,6 +72,7 @@ class _Shard:
                 log.warning("WS Solana #%d déconnecté : %s — reconnexion dans %ds", self.idx, e, delay)
             finally:
                 self.ws = None
+                self.health.down()
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60)
 
@@ -104,6 +109,9 @@ class LogsWatcher:
         self.max_conns = max_conns
         self.shards: list[_Shard] = []
         self.started = False
+
+    def health(self) -> list[StreamHealth]:
+        return [s.health for s in self.shards]
 
     @property
     def wallets(self) -> set[str]:
@@ -155,16 +163,27 @@ class LogsWatcher:
 PUMPPORTAL_WS = "wss://pumpportal.fun/api/data"
 
 
-async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str = PUMPPORTAL_WS):
-    """Créations de tokens pump.fun (et Bonk selon PumpPortal). Une seule connexion, gratuite."""
+async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str = PUMPPORTAL_WS,
+                         health=None, idle_timeout: float = 180):
+    """Créations de tokens pump.fun et letsbonk. Une seule connexion, gratuite.
+    Si aucun message n'arrive pendant `idle_timeout` secondes, on se reconnecte : une connexion
+    ouverte mais muette rendrait le bot « sourd » sans qu'il s'en rende compte."""
     delay = 1
     while True:
         try:
-            async with websockets.connect(url, ping_interval=20, ping_timeout=20) as ws:
+            async with websockets.connect(url, ping_interval=20, ping_timeout=20, open_timeout=15) as ws:
                 await ws.send(json.dumps({"method": "subscribeNewToken"}))
                 log.info("PumpPortal connecté")
+                if health:
+                    health.ok()
                 delay = 1
-                async for raw in ws:
+                while True:
+                    try:
+                        raw = await asyncio.wait_for(ws.recv(), idle_timeout)
+                    except asyncio.TimeoutError:
+                        raise ConnectionError(f"aucun message depuis {idle_timeout:.0f} s")
+                    if health:
+                        health.ok()
                     try:
                         msg = json.loads(raw)
                     except ValueError:
@@ -178,5 +197,7 @@ async def run_pumpportal(on_create: Callable[[dict], Awaitable[None]], url: str 
             raise
         except Exception as e:  # noqa: BLE001
             log.warning("PumpPortal déconnecté : %s — reconnexion dans %ds", e, delay)
+        if health:
+            health.down()
         await asyncio.sleep(delay)
         delay = min(delay * 2, 60)

@@ -85,3 +85,16 @@ def test_followup_end_to_end():
     assert "×2" in sent[0] and "DOG" in sent[0]
     assert "le dev <b>a vendu 70 %</b>" in sent[1]
     assert "−88 %" in sent[2]
+
+
+def test_no_free_x10_from_tiny_mcap():
+    """Cas réel : un token alerté à 2 k$ « fait ×10 » en 30 s. On compte depuis au moins 10 k$."""
+    ev = price_events(2_000, 2_000, 21_000, 0, False, MULTS, 80, min_ref=10_000)
+    assert ev["multiple"] == 2 and ev["ref"] == 2_000
+    assert price_events(2_000, 2_000, 15_000, 0, False, MULTS, 80, min_ref=10_000)["multiple"] is None
+
+
+def test_no_collapse_alarm_for_tiny_tokens():
+    """Cas réel : « −85 % » de 2 k$ à 290 $ = bruit. Seulement si le token a atteint 10 k$."""
+    assert price_events(2_000, 2_000, 290, 0, False, MULTS, 80, min_ref=10_000)["collapse"] is None
+    assert price_events(2_000, 50_000, 5_000, 0, False, MULTS, 80, min_ref=10_000)["collapse"] == 90.0

@@ -72,9 +72,10 @@ def create_tx(creator=NEW, mint=MINT):
 
 
 def pumpportal_create(creator=NEW, mint=MINT, name="Super Chien", symbol="SCHIEN"):
+    from devwatch.chains.solana_pda import pump_bonding_curve
     return {
         "signature": "5igSig", "mint": mint, "traderPublicKey": creator, "txType": "create",
-        "initialBuy": 35_000_000, "solAmount": 1.2, "bondingCurveKey": "Bc",
+        "initialBuy": 35_000_000, "solAmount": 1.2, "bondingCurveKey": pump_bonding_curve(mint),
         "vTokensInBondingCurve": 1_037_900_000, "vSolInBondingCurve": 31.2,
         "marketCapSol": 30.1, "name": name, "symbol": symbol,
         "uri": "https://ipfs.io/ipfs/QmTest", "pool": "pump",

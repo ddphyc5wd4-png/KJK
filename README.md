@@ -34,6 +34,10 @@ ensuite l'historique de ces créateurs. Ceux qui ont au moins 2 tokens au-dessus
 `/decouvrir`. Pour qu'il propose les devs sans les ajouter, mets `auto_add: false`
 dans `config.yaml` (rubrique `discovery`).
 
+**Fiabilité** : si Telegram est injoignable, les alertes sont gardées et renvoyées dès que
+possible. Si une source de données reste coupée plus de 5 minutes, tu reçois un message ⚠️,
+puis ✅ quand elle revient. Chaque soir à 21 h, un récap des dernières 24 h arrive.
+
 **Chaînes** : Solana, Ethereum et Robinhood Chain. Une adresse `0x…` (EVM) est la même
 sur Ethereum et Robinhood Chain : un dev ajouté avec une adresse `0x…` est surveillé sur
 les deux en même temps. Pour l'EVM, le bot demande toutes les quelques secondes à chaque
@@ -215,7 +219,9 @@ Pour arrêter : `Ctrl + C`.
 | `/deldev <wallet>` | ne plus suivre (et oublier ses wallets reliés) |
 | `/stats <wallet>` | calculer l'historique d'un dev suivi (tokens créés + ATH) |
 | `/decouvrir` | chercher de nouveaux bons devs tout de suite |
+| `/dev <wallet>` | fiche complète d'un dev : tokens, wallets reliés, dernières alertes |
 | `/devs` | liste des devs suivis, avec leurs stats |
+| `/recap` | récapitulatif des dernières 24 h (envoyé aussi chaque soir à 21 h) |
 | `/suivi` | tokens alertés en cours de suivi, avec leur multiple actuel |
 | `/liens` | derniers wallets neufs financés par des devs suivis |
 | `/status` | état : wallets surveillés, transactions reçues, alertes, crédits Helius du jour |

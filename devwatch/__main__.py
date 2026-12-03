@@ -69,7 +69,7 @@ def build_adapters(s: Settings, db: Database, http: httpx.AsyncClient) -> list:
 async def cmd_run(s: Settings):
     db = Database(s.db_path)
     async with httpx.AsyncClient(headers=HEADERS) as http:
-        tg = Telegram(s.telegram_bot_token, s.telegram_chat_id, http, s.dry_run)
+        tg = Telegram(s.telegram_bot_token, s.telegram_chat_id, http, s.dry_run, db=db)
         app = DevWatch(s, db, tg, http, adapters=build_adapters(s, db, http),
                        sol_price=SolPrice(http), gecko=GeckoTerminal(http))
         n = app.import_devs_file()
@@ -84,7 +84,10 @@ async def cmd_run(s: Settings):
 
         tasks = [asyncio.create_task(app.housekeeping()),
                  asyncio.create_task(app.ath_refresher()),
-                 asyncio.create_task(tg.poll_commands(app.handle_command))]
+                 asyncio.create_task(tg.poll_commands(app.handle_command)),
+                 asyncio.create_task(tg.outbox_loop()),
+                 asyncio.create_task(app.stream_watchdog()),
+                 asyncio.create_task(app.recap_loop())]
         tasks += FollowUp(app, DexScreener(http), s.followup).start()
         if "solana" in app.adapters:
             app.discovery = Discovery(app, app.adapters["solana"], app.gecko, s.discovery,

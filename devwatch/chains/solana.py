@@ -5,8 +5,9 @@ import asyncio
 import logging
 
 from ..formatting import TokenInfo, platform_of
-from .base import ChainAdapter
-from .solana_pda import PUMP_PROGRAM, parse_bonding_curve_creators, pump_bonding_curve
+from .base import ChainAdapter, StreamHealth
+from .solana_pda import (PUMP_PROGRAM, metaplex_metadata_address, parse_bonding_curve_creators,
+                         parse_metaplex_metadata, pump_bonding_curve)
 from .solana_tx import (LAMPORTS_PER_SOL, CreditBudgetExceeded, SolanaRPC, classify_logs,
                         extract_new_mints, extract_sol_flows, signers, tx_failed)
 from .solana_ws import LogsWatcher, run_pumpportal
@@ -14,6 +15,15 @@ from .solana_ws import LogsWatcher, run_pumpportal
 log = logging.getLogger(__name__)
 
 PUMP_TOTAL_SUPPLY = 1_000_000_000  # pump.fun et letsbonk : 1 milliard de tokens
+
+# Monnaies de cotation : jamais des « nouveaux tokens ». Cas réel (décembre 2026) : pour les
+# lancements pump.fun cotés en WBTC, PumpPortal a donné l'adresse du WBTC comme « mint ».
+QUOTE_MINTS = {
+    "So11111111111111111111111111111111111111112",   # SOL (wrapped)
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",  # USDC
+    "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",  # USDT
+    "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",  # WBTC (Wormhole)
+}
 
 
 class SolanaAdapter(ChainAdapter):
@@ -35,6 +45,7 @@ class SolanaAdapter(ChainAdapter):
         self._tasks: list[asyncio.Task] = []
         self.declared_check_s = declared_check_s if pumpportal else 0
         self._declared_queue: list[dict] = []
+        self.pumpportal_health = StreamHealth("PumpPortal (créations pump.fun)")
         self.creations_seen = 0
         self.notifications = 0      # transactions des wallets surveillés reçues en direct
         self.tx_fetched = 0         # transactions téléchargées (création ou envoi de SOL probable)
@@ -43,7 +54,8 @@ class SolanaAdapter(ChainAdapter):
     async def start(self):
         self.watcher.start()
         if self.pumpportal:
-            self._tasks.append(asyncio.create_task(run_pumpportal(self.on_pumpportal_create)))
+            self._tasks.append(asyncio.create_task(
+                run_pumpportal(self.on_pumpportal_create, health=self.pumpportal_health)))
             if self.declared_check_s:
                 self._tasks.append(asyncio.create_task(self._declared_loop()))
 
@@ -61,6 +73,12 @@ class SolanaAdapter(ChainAdapter):
     @property
     def watching(self) -> set[str]:
         return self.watcher.wallets
+
+    def health(self) -> list[StreamHealth]:
+        out = list(self.watcher.health()) if hasattr(self.watcher, "health") else []
+        if self.pumpportal:
+            out.append(self.pumpportal_health)
+        return out
 
     def status(self) -> str:
         s = (f"Solana : {len(self.watching)} wallets surveillés en direct, "
@@ -89,8 +107,39 @@ class SolanaAdapter(ChainAdapter):
                 self._declared_queue.append(msg)
                 del self._declared_queue[:-500]   # garde-fou mémoire
             return
-        self.core.spawn(self.core.on_creation(ident, self._info_from_pumpportal(msg, creator),
-                                              msg.get("uri") or ""))
+        self.core.spawn(self._alert_pumpportal(ident, msg, creator))
+
+    async def _alert_pumpportal(self, ident, msg: dict, creator: str, deployed_by: str = ""):
+        mint = await self.verified_mint(msg)
+        if mint is None:
+            return
+        info = self._info_from_pumpportal(msg, creator)
+        info.token = mint
+        if deployed_by:
+            info.deployed_by = deployed_by
+            info.source = "pumpportal-declare"
+        await self.core.on_creation(ident, info, msg.get("uri") or "")
+
+    async def verified_mint(self, msg: dict) -> str | None:
+        """Vérifie l'adresse du token annoncée par PumpPortal. Pour pump.fun, l'adresse de la bonding
+        curve se calcule à partir du token : si elle ne correspond pas, on relit la vraie transaction."""
+        mint, bc = msg.get("mint"), msg.get("bondingCurveKey")
+        ok = mint not in QUOTE_MINTS
+        if ok and msg.get("pool") == "pump" and bc:
+            ok = pump_bonding_curve(mint) == bc
+        if ok:
+            return mint
+        log.warning("PumpPortal : adresse de token incohérente (%s) pour %s, vérification sur la chaîne",
+                    mint, msg.get("signature"))
+        try:
+            tx = await self.rpc.get_transaction(msg.get("signature") or "")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Impossible de relire la transaction %s : %s", msg.get("signature"), e)
+            return None
+        mints = [m for m in extract_new_mints(tx or {}) if m not in QUOTE_MINTS]
+        if bc and msg.get("pool") == "pump":
+            mints = [m for m in mints if pump_bonding_curve(m) == bc] or mints
+        return mints[0] if mints else None
 
     def _info_from_pumpportal(self, msg: dict, creator: str) -> TokenInfo:
         info = TokenInfo(
@@ -124,11 +173,9 @@ class SolanaAdapter(ChainAdapter):
             ident = self.core.identity(self.name, declared)
             if ident is None or declared == msg.get("traderPublicKey"):
                 continue
-            info = self._info_from_pumpportal(msg, declared)
-            info.deployed_by = msg.get("traderPublicKey") or ""
-            info.source = "pumpportal-declare"
             found += 1
-            self.core.spawn(self.core.on_creation(ident, info, msg.get("uri") or ""))
+            self.core.spawn(self._alert_pumpportal(ident, msg, declared,
+                                                   deployed_by=msg.get("traderPublicKey") or ""))
         return found
 
     async def _declared_loop(self):
@@ -173,18 +220,46 @@ class SolanaAdapter(ChainAdapter):
         for mint in extract_new_mints(tx):
             info = TokenInfo(chain=self.name, token=mint, creator=wallet, platform=platform_of(mint),
                              tx_id=sig, source="rpc", native=self.native)
-            uri = ""
-            try:
-                asset = await self.rpc.get_asset(mint) or {}
-                content = asset.get("content") or {}
-                md = content.get("metadata") or {}
-                info.name, info.symbol = md.get("name") or "", md.get("symbol") or ""
-                uri = content.get("json_uri") or ""
-            except CreditBudgetExceeded:
-                raise
-            except Exception as e:  # noqa: BLE001
-                log.info("getAsset %s : %s", mint, e)
-            await self.core.on_creation(ident, info, uri)
+            if mint in QUOTE_MINTS:
+                continue
+            md = await self.read_token_metadata(mint)
+            info.name, info.symbol = md.get("name", ""), md.get("symbol", "")
+            await self.core.on_creation(ident, info, md.get("uri", ""))
+
+    async def read_token_metadata(self, mint: str) -> dict:
+        """Nom, ticker et lien des métadonnées, lus directement sur la chaîne (1 requête, marche aussi
+        avec le RPC public) : extension Token-2022 (pump.fun) ou compte Metaplex (tokens classiques).
+        En dernier recours : getAsset (Helius)."""
+        try:
+            res = await self.rpc.call("getMultipleAccounts", [[mint, metaplex_metadata_address(mint)],
+                                                              {"encoding": "jsonParsed"}])
+            values = list((res or {}).get("value") or []) + [None, None]
+            mint_acc, meta_acc = values[0], values[1]
+            data = (mint_acc or {}).get("data")
+            if isinstance(data, dict):
+                for ext in (data.get("parsed") or {}).get("info", {}).get("extensions") or []:
+                    if ext.get("extension") == "tokenMetadata":
+                        st = ext.get("state") or {}
+                        return {"name": st.get("name", ""), "symbol": st.get("symbol", ""), "uri": st.get("uri", "")}
+            if meta_acc and isinstance(meta_acc.get("data"), list):
+                parsed = parse_metaplex_metadata(meta_acc["data"][0])
+                if parsed:
+                    return parsed
+        except CreditBudgetExceeded:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.info("Métadonnées de %s illisibles sur la chaîne : %s", mint, e)
+        try:
+            asset = await self.rpc.get_asset(mint) or {}
+            content = asset.get("content") or {}
+            md = content.get("metadata") or {}
+            return {"name": md.get("name") or "", "symbol": md.get("symbol") or "",
+                    "uri": content.get("json_uri") or ""}
+        except CreditBudgetExceeded:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.info("getAsset %s : %s", mint, e)
+        return {}
 
     # ---------------------------------------------------------------- requêtes
     async def is_fresh(self, wallet: str, max_transactions: int) -> bool | None:

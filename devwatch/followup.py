@@ -15,15 +15,17 @@ log = logging.getLogger(__name__)
 
 
 def price_events(ref: float | None, peak: float | None, mcap: float, last_multiple: float,
-                 collapsed: bool, multiples: list[float], collapse_pct: float) -> dict:
+                 collapsed: bool, multiples: list[float], collapse_pct: float,
+                 min_ref: float = 0) -> dict:
     """Décide quoi annoncer à partir de la mcap actuelle.
     Retourne {"ref", "peak", "multiple" (nouveau palier atteint ou None), "collapse" (% ou None)}."""
     ref = ref or mcap           # pas de mcap connue au moment de l'alerte : on part d'ici
     peak = max(peak or ref, mcap)
-    reached = [m for m in sorted(multiples) if mcap >= ref * m and m > last_multiple]
+    base = max(ref, min_ref)   # pas de ×10 « gratuit » depuis une mcap minuscule
+    reached = [m for m in sorted(multiples) if mcap >= base * m and m > last_multiple]
     multiple = reached[-1] if reached else None
     collapse = None
-    if not collapsed and peak > 0:
+    if not collapsed and peak > 0 and peak >= min_ref:   # « rug » d'un token resté minuscule : sans intérêt
         drop = (1 - mcap / peak) * 100
         if drop >= collapse_pct:
             collapse = drop
@@ -63,7 +65,8 @@ class FollowUp:
 
     async def process_price(self, a, mcap: float):
         ev = price_events(a["ref_mcap_usd"], a["peak_mcap_usd"], mcap, a["last_multiple"],
-                          bool(a["collapsed"]), self.cfg.multiples, self.cfg.collapse_from_peak_pct)
+                          bool(a["collapsed"]), self.cfg.multiples, self.cfg.collapse_from_peak_pct,
+                          self.cfg.min_ref_mcap_usd)
         fields = {"ref_mcap_usd": ev["ref"], "peak_mcap_usd": ev["peak"], "last_mcap_usd": mcap}
         if ev["multiple"]:
             fields["last_multiple"] = ev["multiple"]

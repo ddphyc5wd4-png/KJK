@@ -71,6 +71,7 @@ class FollowupCfg:
     track_days: float = 7
     multiples: list[float] = field(default_factory=lambda: [2, 5, 10])
     collapse_from_peak_pct: float = 80
+    min_ref_mcap_usd: float = 10_000
     dev_sell_pct: list[float] = field(default_factory=lambda: [50, 95])
     price_poll_s: float = 60
     dev_balance_poll_s: float = 300
@@ -94,6 +95,10 @@ class DiscoveryCfg:
 class AlertCfg:
     top_past_tokens: int = 5
     metadata_timeout_s: float = 4
+    # Alarme Telegram si un flux temps réel reste coupé plus de N secondes (0 = jamais)
+    stream_down_alarm_s: float = 300
+    # Heure (de l'ordinateur) du récapitulatif quotidien sur Telegram ; -1 = désactivé
+    daily_recap_hour: int = 21
 
 
 @dataclass

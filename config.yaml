@@ -83,6 +83,9 @@ followup:
   track_days: 7
   # Message quand la mcap atteint ces multiples de la mcap au moment de l'alerte
   multiples: [2, 5, 10]
+  # Les multiples se comptent à partir d'au moins cette mcap : un token qui démarre à 2 k$ fait
+  # ×10 en quelques secondes, ce qui ne veut rien dire. Avec 10 000, ×2 = au moins 20 k$.
+  min_ref_mcap_usd: 10000
   # Message si le token chute de ce pourcentage depuis son plus haut (rug ou effondrement)
   collapse_from_peak_pct: 80
   # Message quand le dev a vendu ces pourcentages de ses tokens
@@ -119,3 +122,8 @@ alert:
   top_past_tokens: 5
   # Délai max pour lire les métadonnées du token (description, liens) avant d'envoyer l'alerte
   metadata_timeout_s: 4
+  # Alarme Telegram si un flux temps réel (Solana, PumpPortal, RPC EVM) reste coupé plus de
+  # N secondes, puis message quand il revient. 0 = jamais.
+  stream_down_alarm_s: 300
+  # Heure (de l'ordinateur) du récapitulatif quotidien sur Telegram. -1 = désactivé.
+  daily_recap_hour: 21

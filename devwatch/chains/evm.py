@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 
 from ..formatting import TokenInfo, short
-from .base import ChainAdapter
+from .base import ChainAdapter, StreamHealth
 from .evm_tx import (SEL_BALANCE_OF, SEL_DECIMALS, SEL_NAME, SEL_SYMBOL, WEI, EvmRPC,
                      created_token_candidates, decode_abi_string, first_block_where, hex_int,
                      is_plain_transfer, may_create_contract)
@@ -52,6 +52,8 @@ class EvmAdapter(ChainAdapter):
         self._last_head: int | None = None
         self._task: asyncio.Task | None = None
         self.activity_seen = 0      # transactions envoyées par des wallets surveillés
+        self._health = StreamHealth(f"{info.label} (RPC)")
+        self._pending_nonce: dict[str, int] = {}   # nonce relevé lors du contrôle « wallet neuf »
         self.polls = 0
 
     # ---------------------------------------------------------------- surveillance
@@ -63,8 +65,16 @@ class EvmAdapter(ChainAdapter):
             self._task.cancel()
 
     async def watch(self, wallet: str) -> bool:
-        self._watching.add(wallet.lower())
+        w = wallet.lower()
+        self._watching.add(w)
+        # Wallet tout juste relié : on connaît déjà son nonce (relevé par is_fresh). Ainsi, s'il crée
+        # son token avant la vérification suivante, la transaction sera quand même retrouvée.
+        if w in self._pending_nonce and w not in self._nonce:
+            self._nonce[w] = self._pending_nonce.pop(w)
         return True
+
+    def health(self) -> list[StreamHealth]:
+        return [self._health] if self._watching else []
 
     async def unwatch(self, wallet: str):
         self._watching.discard(wallet.lower())
@@ -83,10 +93,12 @@ class EvmAdapter(ChainAdapter):
         while True:
             try:
                 await self.poll_once()
+                self._health.ok()
                 delay = self.poll_s
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001 — jamais de plantage pour une panne de RPC
+                self._health.down()
                 log.warning("%s : vérification impossible (%s), nouvel essai dans %.0fs", self.label, e, delay)
                 delay = min(delay * 2, 120)
             await asyncio.sleep(delay)
@@ -183,7 +195,10 @@ class EvmAdapter(ChainAdapter):
             return None
         if n is None or code is None:
             return None
-        return code == "0x" and hex_int(n) <= max_transactions
+        fresh = code == "0x" and hex_int(n) <= max_transactions
+        if fresh:
+            self._pending_nonce[wallet.lower()] = hex_int(n)
+        return fresh
 
     async def token_balance(self, owner: str, token: str) -> float | None:
         data = SEL_BALANCE_OF + owner.lower().replace("0x", "").rjust(64, "0")

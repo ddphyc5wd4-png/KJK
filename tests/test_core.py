@@ -276,10 +276,8 @@ def test_token_launched_on_behalf_of_watched_dev():
     rpc = FakeRPC()
     app = make_app(rpc, pumpportal=True)
     msg = pumpportal_create(creator=OTHER)                 # signé par un wallet inconnu…
-    msg["bondingCurveKey"] = "BcKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     rpc.accounts = {msg["bondingCurveKey"]: _bonding_curve(OTHER, DEV)}   # …au nom d'Alice
-    other = pumpportal_create(creator=NEW2, mint="AutreMint")
-    other["bondingCurveKey"] = "BcKeyBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    other = pumpportal_create(creator=NEW2, mint="AutreMintZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZpump")
     rpc.accounts[other["bondingCurveKey"]] = _bonding_curve(NEW2, NEW2)     # créateur normal
 
     async def go():
@@ -293,3 +291,54 @@ def test_token_launched_on_behalf_of_watched_dev():
     assert len(app.tg.sent) == 1
     msg_txt = app.tg.sent[0]
     assert "Alice" in msg_txt and "au nom du dev" in msg_txt and OTHER in msg_txt
+
+
+# ---------------------------------------------------------------- adresse de token fausse (cas réel WBTC)
+
+WBTC = "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh"
+
+
+def test_pumpportal_wrong_mint_is_corrected_from_the_transaction():
+    """Cas réel : pour un lancement coté en WBTC, PumpPortal a donné l'adresse du WBTC.
+    Le bot doit relire la transaction et alerter sur le VRAI nouveau token."""
+    msg = pumpportal_create(creator=DEV)
+    real_bc = msg["bondingCurveKey"]                  # bonding curve du vrai token (MINT)
+    msg["mint"] = WBTC
+    rpc = FakeRPC(txs={"5igSig": create_tx(DEV, MINT)})
+    app = make_app(rpc)
+
+    async def go():
+        await sol(app).on_pumpportal_create(msg)
+        await drain(app)
+    run(go())
+    assert real_bc == msg["bondingCurveKey"]
+    assert len(app.tg.sent) == 1 and MINT in app.tg.sent[0] and WBTC not in app.tg.sent[0]
+
+
+def test_quote_mint_never_alerted_via_rpc():
+    rpc = FakeRPC(txs={"c1": create_tx(DEV, WBTC)})
+    app = make_app(rpc)
+    run(sol(app).on_wallet_logs(DEV, logs("c1", CREATE_LOGS)))
+    assert app.tg.sent == []
+
+
+def test_rpc_creation_reads_token2022_metadata_on_chain():
+    rpc = FakeRPC(txs={"c1": create_tx(DEV, MINT)})
+    rpc.accounts = {MINT: {"data": {"parsed": {"info": {"extensions": [
+        {"extension": "tokenMetadata", "state": {"name": "Nom Chaîne", "symbol": "NC", "uri": ""}}]}}}}}
+    rpc.get_asset = None   # ne doit pas être nécessaire
+    app = make_app(rpc)
+    run(sol(app).on_wallet_logs(DEV, logs("c1", CREATE_LOGS)))
+    assert "Nom Chaîne" in app.tg.sent[0] and "$NC" in app.tg.sent[0]
+
+
+def test_metaplex_metadata_parsing():
+    import base64
+    from devwatch.chains.solana_pda import parse_metaplex_metadata
+
+    def s(x, pad):
+        b = x.encode().ljust(pad, b"\x00")
+        return len(b).to_bytes(4, "little") + b
+    raw = b"\x04" + b"\x01" * 64 + s("Chien Bonk", 32) + s("CBONK", 10) + s("https://x.y/m.json", 200)
+    assert parse_metaplex_metadata(base64.b64encode(raw).decode()) == {
+        "name": "Chien Bonk", "symbol": "CBONK", "uri": "https://x.y/m.json"}

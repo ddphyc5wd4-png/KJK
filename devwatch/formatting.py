@@ -110,11 +110,13 @@ def format_creation_alert(t: TokenInfo, ident: Identity, dev, past_tokens: list,
         lines.append("Liens du projet : " + link_line([(LINK_NAMES.get(k, k), u) for k, u in t.links.items()]))
     else:
         lines.append("Liens du projet : aucun")
-    if t.dev_buy_native is not None:
+    if t.dev_buy_native:
         s = f"Achat du dev à la création : {num(t.dev_buy_native)} {esc(t.native)}"
         if t.dev_buy_pct is not None:
             s += f" (~{num(t.dev_buy_pct, 1)} % de la supply)"
         lines.append(s)
+    elif t.dev_buy_pct:
+        lines.append(f"Achat du dev à la création : ~{num(t.dev_buy_pct, 1)} % de la supply")
     if t.mcap_usd is not None or t.mcap_native is not None:
         s = f"MCap à la création : {money(t.mcap_usd)}"
         if t.mcap_native is not None:

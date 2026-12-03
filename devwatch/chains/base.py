@@ -12,11 +12,28 @@ Ce que l'adaptateur doit faire :
 """
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..core import DevWatch
+
+
+@dataclass
+class StreamHealth:
+    """État d'un flux temps réel, pour l'alarme « flux coupé »."""
+    name: str
+    connected: bool = False
+    last_ok: float = field(default_factory=time.time)   # dernier signe de vie
+
+    def ok(self):
+        self.connected = True
+        self.last_ok = time.time()
+
+    def down(self):
+        self.connected = False
 
 
 class ChainAdapter(ABC):
@@ -64,6 +81,10 @@ class ChainAdapter(ABC):
     async def token_balance(self, owner: str, token: str) -> float | None:
         """Quantité de `token` détenue par `owner`. None si inconnue."""
         return None
+
+    def health(self) -> list[StreamHealth]:
+        """Flux temps réel de cette chaîne (pour l'alarme « flux coupé »)."""
+        return []
 
     def status(self) -> str:
         """Une ligne pour la commande /status."""

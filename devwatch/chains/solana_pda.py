@@ -95,3 +95,29 @@ def parse_bonding_curve_creator(data_b64: str) -> str | None:
     """Le wallet qui a créé le token : le déployeur s'il est connu, sinon le créateur déclaré."""
     c = parse_bonding_curve_creators(data_b64)
     return c["deployer"] or c["declared"]
+
+
+# --- Métadonnées Metaplex (tokens SPL « classiques » : letsbonk, Raydium…) ---
+METAPLEX_PROGRAM = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+
+
+def metaplex_metadata_address(mint: str) -> str:
+    prog = b58decode(METAPLEX_PROGRAM)
+    return find_program_address([b"metadata", prog, b58decode(mint)], METAPLEX_PROGRAM)[0]
+
+
+def parse_metaplex_metadata(data_b64: str) -> dict | None:
+    """{"name", "symbol", "uri"} depuis un compte de métadonnées Metaplex (format Borsh)."""
+    raw = base64.b64decode(data_b64)
+    pos = 1 + 32 + 32           # clé, autorité de mise à jour, mint
+    out = {}
+    try:
+        for field in ("name", "symbol", "uri"):
+            n = int.from_bytes(raw[pos:pos + 4], "little")
+            if n > 1000:
+                return None
+            out[field] = raw[pos + 4:pos + 4 + n].decode("utf-8", "replace").rstrip("\x00").strip()
+            pos += 4 + n
+    except (IndexError, ValueError):
+        return None
+    return out

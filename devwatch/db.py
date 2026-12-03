@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS alerts(
     dev_sell_level REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (chain, token)
 );
+CREATE TABLE IF NOT EXISTS outbox(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL NOT NULL,
+    text TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kv(
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -332,9 +337,49 @@ class Database:
                           (*fields.values(), chain, normalize_address(token)))
         self.conn.commit()
 
+    def alerts_since(self, ts: float) -> list[sqlite3.Row]:
+        return list(self.conn.execute("SELECT * FROM alerts WHERE created_at >= ? ORDER BY created_at", (ts,)))
+
+    def alerts_of_dev(self, root_dev: str, limit: int = 10) -> list[sqlite3.Row]:
+        return list(self.conn.execute(
+            "SELECT * FROM alerts WHERE root_dev=? ORDER BY created_at DESC LIMIT ?",
+            (normalize_address(root_dev), limit)))
+
+    def links_since(self, ts: float) -> list[sqlite3.Row]:
+        return list(self.conn.execute("SELECT * FROM wallet_links WHERE linked_at >= ? ORDER BY linked_at", (ts,)))
+
+    def links_of_dev(self, root_dev: str) -> list[sqlite3.Row]:
+        return list(self.conn.execute(
+            "SELECT * FROM wallet_links WHERE root_dev=? AND expires_at >= ? ORDER BY linked_at DESC",
+            (normalize_address(root_dev), time.time())))
+
+    def discoveries_since(self, ts: float) -> list[tuple[str, dict]]:
+        import json
+        out = []
+        for r in self.conn.execute("SELECT key, value FROM kv WHERE key LIKE 'discovery:%'"):
+            v = json.loads(r["value"])
+            if v.get("ok") and v.get("at", 0) >= ts:
+                out.append((r["key"].split(":", 1)[1], v))
+        return out
+
     def count(self, table: str) -> int:
         assert table in {"devs", "wallet_links", "alerts", "dev_tokens"}
         return self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    # ---------- messages Telegram en attente ----------
+    def outbox_add(self, text: str):
+        self.conn.execute("INSERT INTO outbox(created_at, text) VALUES(?,?)", (time.time(), text))
+        # garde-fou : on ne garde que les 200 derniers
+        self.conn.execute("DELETE FROM outbox WHERE id NOT IN (SELECT id FROM outbox ORDER BY id DESC LIMIT 200)")
+        self.conn.commit()
+
+    def outbox_list(self) -> list[tuple[int, float, str]]:
+        return [(r["id"], r["created_at"], r["text"])
+                for r in self.conn.execute("SELECT id, created_at, text FROM outbox ORDER BY id")]
+
+    def outbox_delete(self, msg_id: int):
+        self.conn.execute("DELETE FROM outbox WHERE id=?", (msg_id,))
+        self.conn.commit()
 
     # ---------- divers ----------
     def kv_get(self, key: str, default: str | None = None) -> str | None:

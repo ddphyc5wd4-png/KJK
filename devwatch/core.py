@@ -10,10 +10,10 @@ import yaml
 
 from .config import Settings
 from .db import CATEGORIES, Database, Identity, address_family, normalize_address
-from .formatting import (TokenInfo, esc, format_creation_alert, format_new_link, money, num,
+from .formatting import (TokenInfo, ago, esc, format_creation_alert, format_new_link, money, num,
                          short, token_title)
 from .market import extract_links, fetch_metadata
-from .stats import refresh_recent_aths, update_dev_history
+from .stats import recompute_dev_stats, refresh_recent_aths, update_dev_history
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ class DevWatch:
         self._budget_warned: dict[str, str] = {}
         self._tasks: set[asyncio.Task] = set()
         self._stats_running: set[str] = set()
+        self._down_alerted: set[str] = set()   # flux pour lesquels l'alarme est partie
         self.discovery = None   # branché par __main__ si la chaîne Solana est active
         self.started_at = time.time()
 
@@ -111,6 +112,9 @@ class DevWatch:
 
         dev = self.db.get_dev(ident.root_dev)
         self.db.upsert_dev_token(info.chain, ident.root_dev, info.token, info.name, info.symbol, time.time())
+        if dev is not None and dev["stats_updated_at"]:
+            recompute_dev_stats(self.db, ident.root_dev, self.s.stats.big_ath_usd)
+            dev = self.db.get_dev(ident.root_dev)
         past = self.db.dev_tokens(ident.root_dev)
         text = format_creation_alert(
             info, ident, dev, past, self.s.stats.big_ath_usd, self.s.alert.top_past_tokens,
@@ -135,7 +139,7 @@ class DevWatch:
             why = f"trop de sauts ({hops})"
         elif amount < adapter.min_funding:
             why = f"montant trop petit ({amount:.4f} {adapter.native})"
-        elif dest in f.ignore_destinations:
+        elif dest in {normalize_address(a) for a in f.ignore_destinations}:
             why = "adresse ignorée"
         elif self.identity(chain, dest) is not None:
             why = "déjà surveillé"
@@ -174,6 +178,115 @@ class DevWatch:
             if expired:
                 log.info("%d wallets reliés expirés, plus surveillés", len(expired))
                 await self.sync_watchers()
+
+    async def check_streams_once(self, now: float | None = None):
+        """Alarme si un flux temps réel est coupé depuis trop longtemps ; message quand il revient."""
+        limit = self.s.alert.stream_down_alarm_s
+        if not limit:
+            return
+        now = now or time.time()
+        for a in self.adapters.values():
+            for h in a.health():
+                down_for = now - h.last_ok
+                if not h.connected and down_for > limit and h.name not in self._down_alerted:
+                    self._down_alerted.add(h.name)
+                    await self.tg.send(f"⚠️ <b>Flux coupé</b> : {esc(h.name)} ne répond plus depuis "
+                                       f"{down_for / 60:.0f} min. Le bot réessaie tout seul ; les "
+                                       "alertes de cette source peuvent manquer en attendant.", force=True)
+                elif h.connected and h.name in self._down_alerted:
+                    self._down_alerted.discard(h.name)
+                    await self.tg.send(f"✅ Flux rétabli : {esc(h.name)}", force=True)
+
+    async def stream_watchdog(self, every_s: float = 30):
+        while True:
+            await asyncio.sleep(every_s)
+            try:
+                await self.check_streams_once()
+            except Exception:  # noqa: BLE001
+                log.exception("Surveillance des flux")
+
+    def daily_recap(self, now: float | None = None) -> str:
+        now = now or time.time()
+        since = now - 86400
+        alerts = self.db.alerts_since(since)
+        links = self.db.links_since(since)
+        found = self.db.discoveries_since(since)
+        lines = ["📋 <b>Récap des dernières 24 h</b>", ""]
+        if alerts:
+            lines.append(f"🚨 <b>{len(alerts)} alerte(s)</b>")
+            for r in alerts:
+                dev = self.db.get_dev(r["root_dev"])
+                mult = (r["last_mcap_usd"] / r["ref_mcap_usd"]
+                        if r["last_mcap_usd"] and r["ref_mcap_usd"] else None)
+                perf = f" → ×{num(mult, 1)}" if mult else ""
+                lines.append(f"• {token_title(r['name'], r['symbol'])} ({esc(r['chain'])}) — "
+                             f"{esc((dev['name'] if dev else '') or short(r['root_dev']))} — "
+                             f"mcap {money(r['last_mcap_usd'])}{perf}")
+        else:
+            lines.append("🚨 Aucune alerte.")
+        lines.append(f"👀 Nouveaux wallets financés par des devs suivis : {len(links)}")
+        if found:
+            lines.append(f"🔎 Devs découverts : {len(found)}")
+        lines.append(f"👥 Devs suivis : {self.db.count('devs')} | wallets reliés actifs : "
+                     f"{sum(1 for i in self.watched.values() if i.hops > 0)}")
+        problems = [h.name for a in self.adapters.values() for h in a.health() if not h.connected]
+        lines.append("🩺 Flux : " + ("tout fonctionne" if not problems else "coupés : " + ", ".join(problems)))
+        if "solana" in self.adapters and getattr(self.adapters["solana"].rpc, "on_credits", None):
+            lines.append(f"Crédits Helius aujourd'hui : {self.db.credits_today()}")
+        return "\n".join(lines)
+
+    async def recap_loop(self):
+        hour = self.s.alert.daily_recap_hour
+        if hour is None or hour < 0:
+            return
+        while True:
+            now = time.time()
+            lt = time.localtime(now)
+            target = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hour, 0, 0, 0, 0, -1))
+            if target <= now:
+                target += 86400
+            await asyncio.sleep(target - now)
+            try:
+                await self.tg.send(self.daily_recap(), force=True)
+            except Exception:  # noqa: BLE001
+                log.exception("Récap quotidien")
+
+    def dev_card(self, wallet: str) -> str:
+        """Fiche complète d'un dev (commande /dev)."""
+        dev = self.db.get_dev(wallet)
+        if dev is None:
+            return "Ce wallet n'est pas suivi. Ajoute-le avec /adddev ou /addperso."
+        lines = [f"👤 <b>{esc(dev['name'] or short(dev['wallet']))}</b> — "
+                 f"{esc(CATEGORIES.get(dev['category'], dev['category']))}",
+                 f"Wallet : <code>{esc(dev['wallet'])}</code>",
+                 f"Ajouté par : {esc(dev['source'])}, il y a {ago(dev['added_at'])}"]
+        chains = [a.label for a in self.adapters_for(dev["wallet"])]
+        lines.append("Surveillé sur : " + (", ".join(chains) if chains else "aucune chaîne active"))
+        if dev["notes"]:
+            lines.append(f"Notes : {esc(dev['notes'])}")
+        if dev["stats_updated_at"]:
+            lines.append(f"Historique : {dev['tokens_created'] or 0} tokens, {dev['tokens_big'] or 0} au-dessus de "
+                         f"{money(self.s.stats.big_ath_usd)} d'ATH ; moyenne {money(dev['avg_ath_usd'])}, "
+                         f"meilleur {money(dev['max_ath_usd'])} (calculé il y a {ago(dev['stats_updated_at'])})")
+        else:
+            lines.append(f"Historique : pas encore calculé — /stats {esc(dev['wallet'])}")
+        best = [r for r in self.db.dev_tokens(dev["wallet"]) if r["ath_usd"]][:10]
+        if best:
+            lines += ["", "<b>Meilleurs tokens</b>"] + [
+                f"• {esc(r['symbol'] or r['name'] or short(r['token']))} ({esc(r['chain'])}) : ATH {money(r['ath_usd'])}"
+                for r in best]
+        links = self.db.links_of_dev(dev["wallet"])
+        if links:
+            lines += ["", f"<b>Wallets reliés surveillés ({len(links)})</b>"] + [
+                f"• <code>{esc(r['wallet'])}</code> ({esc(r['chain'])}, {num(r['amount'])}, "
+                f"{r['hops']} saut(s), il y a {ago(r['linked_at'])})" for r in links[:15]]
+        alerts = self.db.alerts_of_dev(dev["wallet"])
+        if alerts:
+            lines += ["", "<b>Dernières alertes</b>"] + [
+                f"• {token_title(r['name'], r['symbol'])} il y a {ago(r['created_at'])}"
+                + (f" — ×{num(r['last_mcap_usd'] / r['ref_mcap_usd'], 1)}"
+                   if r["last_mcap_usd"] and r["ref_mcap_usd"] else "") for r in alerts]
+        return "\n".join(lines)
 
     @property
     def gecko_networks(self) -> dict[str, str]:
@@ -265,6 +378,12 @@ class DevWatch:
             self.spawn(self._stats_and_report(wallet))
             return ("⏳ Calcul de l'historique lancé (quelques minutes). "
                     "Je t'envoie le résultat dès que c'est fini.")
+        if cmd == "/dev":
+            if not args or address_family(args[0]) is None:
+                return "Usage : /dev &lt;wallet&gt;"
+            return self.dev_card(normalize_address(args[0]))
+        if cmd == "/recap":
+            return self.daily_recap()
         if cmd == "/decouvrir":
             if self.discovery is None:
                 return "Découverte indisponible (Solana non actif)."
@@ -329,7 +448,9 @@ HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
 /deldev &lt;wallet&gt; — ne plus suivre
 /stats &lt;wallet&gt; — calculer l'historique (tokens + ATH) d'un dev suivi
 /decouvrir — chercher de nouveaux bons devs maintenant
+/dev &lt;wallet&gt; — fiche complète d'un dev (tokens, wallets reliés, alertes)
 /devs — liste des devs suivis
+/recap — récapitulatif des dernières 24 h
 /liens — derniers nouveaux wallets détectés
 /suivi — tokens alertés en cours de suivi
 /status — état du bot
