@@ -135,7 +135,12 @@ class DevWatch:
                         "créations de l'heure sont regroupées : tu les verras avec /recap.\n"
                         f"Dernier : {token_title(info.name, info.symbol)} <code>{esc(info.token)}</code>")
                 return
-        await self.tg.send(text)
+        await self.tg.send(text, buttons=self.dev_buttons(ident.root_dev))
+
+    @staticmethod
+    def dev_buttons(wallet: str):
+        return [[("📋 Fiche du dev", f"dev|{wallet}"), ("📊 Historique", f"stats|{wallet}")],
+                [("🔕 Ne plus suivre ce dev", f"askdel|{wallet}")]]
 
     async def on_funding(self, chain: str, parent_wallet: str, dest: str, amount: float, tx_id: str):
         """Un wallet surveillé vient d'envoyer `amount` (monnaie native) à `dest`."""
@@ -171,7 +176,8 @@ class DevWatch:
         if f.notify_new_link:
             await self.tg.send(format_new_link(adapter.label, adapter.native, dest, parent,
                                                self.db.get_dev(parent.root_dev), amount, hops,
-                                               adapter.tx_url(tx_id)))
+                                               adapter.tx_url(tx_id)),
+                               buttons=[[("📋 Fiche du dev", f"dev|{parent.root_dev}")]])
 
     async def warn_budget(self, chain: str, why: str):
         day = time.strftime("%Y-%m-%d")
@@ -372,6 +378,12 @@ class DevWatch:
             return (f"{'Ajouté' if new else 'Mis à jour'} : <code>{esc(wallet)}</code> "
                     f"({esc(name) or 'sans nom'}, {CATEGORIES[category]}), {where}.\n"
                     f"Pour son historique : /stats {esc(wallet)}")
+        if cmd == "/askdel":
+            if not args or self.db.get_dev(args[0]) is None:
+                return "Ce wallet n'est plus suivi."
+            dev = self.db.get_dev(args[0])
+            return (f"Ne plus suivre <b>{esc(dev['name'] or short(dev['wallet']))}</b> "
+                    f"et ses wallets reliés ?", [[("✅ Oui, ne plus le suivre", f"deldev|{dev['wallet']}")]])
         if cmd == "/deldev":
             if not args:
                 return "Usage : /deldev &lt;wallet&gt;"

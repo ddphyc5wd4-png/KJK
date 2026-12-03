@@ -360,3 +360,19 @@ def test_serial_launcher_alerts_are_grouped():
     assert app.db.count("alerts") == 5
     assert "regroupée" in app.daily_recap() and "Serie 4" in app.daily_recap()
     assert len(app.db.tracked_alerts()) == 2          # les alertes regroupées ne sont pas suivies
+
+
+def test_alert_has_buttons_and_delete_needs_confirmation():
+    app = make_app()
+
+    async def go():
+        await sol(app).on_pumpportal_create(pumpportal_create(creator=DEV))
+        await drain(app)
+    run(go())
+    labels = [b[1] for row in app.tg.buttons[0] for b in row]
+    assert f"dev|{DEV}" in labels and f"askdel|{DEV}" in labels
+    text, buttons = run(app.handle_command("/askdel", [DEV]))
+    assert "Alice" in text and buttons[0][0][1] == f"deldev|{DEV}"
+    assert app.db.get_dev(DEV) is not None                     # rien supprimé sans confirmation
+    assert "Supprimé" in run(app.handle_command("/deldev", [DEV]))
+    assert "carte" not in run(app.handle_command("/dev", [DEV]))

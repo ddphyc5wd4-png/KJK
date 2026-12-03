@@ -9,13 +9,15 @@ class FakeTelegram:
     def __init__(self):
         self.sent: list[str] = []
         self.replies: list[str] = []
+        self.buttons: list = []
         self.paused = False
 
-    async def send(self, text, force=False):
+    async def send(self, text, force=False, buttons=None):
         self.sent.append(text)
+        self.buttons.append(buttons)
         return True
 
-    async def reply(self, text):
+    async def reply(self, text, buttons=None):
         self.replies.append(text)
         return True
 

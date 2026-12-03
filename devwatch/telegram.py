@@ -12,7 +12,10 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-CommandHandler = Callable[[str, list[str]], Awaitable[str]]
+# Une réponse de commande : un texte, ou (texte, boutons). Boutons = lignes de (libellé, action),
+# où action = "commande|argument" (ex. "dev|7xKX…"), renvoyée au bot quand on appuie.
+Buttons = list[list[tuple[str, str]]]
+CommandHandler = Callable[[str, list[str]], Awaitable["str | tuple[str, Buttons] | None"]]
 
 
 MAX_LEN = 4096
@@ -57,38 +60,44 @@ class Telegram:
     def configured(self) -> bool:
         return bool(self.token and self.chat_id)
 
-    async def send(self, text: str, force: bool = False) -> bool:
+    async def send(self, text: str, force: bool = False, buttons: Buttons | None = None) -> bool:
         """Envoie une alerte. En dry-run (ou en pause), l'alerte est seulement écrite dans le log.
         Si Telegram est injoignable, le message est mis en file d'attente et renvoyé plus tard."""
         if self.dry_run or not self.configured or (self.paused and not force):
             why = "DRY-RUN" if self.dry_run else ("PAUSE" if self.paused else "TELEGRAM NON CONFIGURÉ")
             log.info("[%s] Alerte non envoyée :\n%s", why, text)
             return False
-        ok = await self._send_long(text)
+        ok = await self._send_long(text, buttons)
         if not ok and self.db is not None:
             self.db.outbox_add(text)
             log.warning("Message mis en file d'attente, il sera renvoyé dès que Telegram répondra")
         return ok
 
-    async def reply(self, text: str) -> bool:
+    async def reply(self, text: str, buttons: Buttons | None = None) -> bool:
         """Réponse à une commande : envoyée même en dry-run."""
         if not self.configured:
             log.info("Réponse : %s", text)
             return False
-        return await self._send_long(text)
+        return await self._send_long(text, buttons)
 
-    async def _send_long(self, text: str) -> bool:
+    async def _send_long(self, text: str, buttons: Buttons | None = None) -> bool:
         ok = True
-        for part in split_message(text):
-            ok = await self._send_message(part) and ok
+        parts = split_message(text)
+        for i, part in enumerate(parts):
+            last = i == len(parts) - 1
+            ok = await self._send_message(part, buttons=buttons if last else None) and ok
         return ok
 
-    async def _send_message(self, text: str, parse_mode: str | None = "HTML") -> bool:
+    async def _send_message(self, text: str, parse_mode: str | None = "HTML",
+                            buttons: Buttons | None = None) -> bool:
         for attempt in range(5):
             try:
                 payload = {"chat_id": self.chat_id, "text": text[:MAX_LEN], "disable_web_page_preview": True}
                 if parse_mode:
                     payload["parse_mode"] = parse_mode
+                if buttons:
+                    payload["reply_markup"] = {"inline_keyboard": [
+                        [{"text": label, "callback_data": data[:64]} for label, data in row] for row in buttons]}
                 r = await self.http.post(f"{self.base}/sendMessage", json=payload, timeout=15)
                 if r.status_code == 429:
                     wait = (r.json().get("parameters") or {}).get("retry_after", 5)
@@ -100,7 +109,7 @@ class Telegram:
                 if r.status_code == 400 and parse_mode:
                     # HTML refusé (balise mal formée…) : on renvoie le même texte sans mise en forme
                     log.warning("Telegram refuse le HTML (%s) : envoi en texte brut", r.text[:200])
-                    return await self._send_message(html_to_text(text), parse_mode=None)
+                    return await self._send_message(html_to_text(text), parse_mode=None, buttons=buttons)
                 log.error("Telegram a refusé le message (%s) : %s", r.status_code, r.text[:300])
                 return False
             except httpx.HTTPError as e:
@@ -135,7 +144,7 @@ class Telegram:
                 log.exception("File d'attente Telegram")
 
     def is_authorized(self, update: dict) -> bool:
-        msg = update.get("message") or {}
+        msg = update.get("message") or (update.get("callback_query") or {}).get("message") or {}
         return str((msg.get("chat") or {}).get("id")) == self.chat_id
 
     async def poll_commands(self, handler: CommandHandler):
@@ -146,7 +155,7 @@ class Telegram:
         offset = None
         while True:
             try:
-                params = {"timeout": 30, "allowed_updates": '["message"]'}
+                params = {"timeout": 30, "allowed_updates": '["message","callback_query"]'}
                 if offset is not None:
                     params["offset"] = offset
                 r = await self.http.get(f"{self.base}/getUpdates", params=params, timeout=40)
@@ -162,18 +171,36 @@ class Telegram:
 
     async def _dispatch(self, upd: dict, handler: CommandHandler):
         if not self.is_authorized(upd):
-            chat = ((upd.get("message") or {}).get("chat") or {}).get("id")
-            log.warning("Message ignoré d'un chat non autorisé (%s)", chat)
+            src = upd.get("message") or (upd.get("callback_query") or {}).get("message") or {}
+            log.warning("Message ignoré d'un chat non autorisé (%s)", (src.get("chat") or {}).get("id"))
             return
-        text = ((upd.get("message") or {}).get("text") or "").strip()
-        if not text.startswith("/"):
-            return
-        parts = text.split()
-        cmd = parts[0].split("@")[0].lower()
+        cb = upd.get("callback_query")
+        if cb:
+            # Appui sur un bouton : "commande|argument"
+            await self._answer_callback(cb.get("id"))
+            cmd, _, arg = (cb.get("data") or "").partition("|")
+            cmd, args = "/" + cmd, ([arg] if arg else [])
+        else:
+            text = ((upd.get("message") or {}).get("text") or "").strip()
+            if not text.startswith("/"):
+                return
+            parts = text.split()
+            cmd, args = parts[0].split("@")[0].lower(), parts[1:]
         try:
-            answer = await handler(cmd, parts[1:])
+            answer = await handler(cmd, args)
         except Exception as e:  # noqa: BLE001
             log.exception("Commande %s", cmd)
             answer = f"Erreur : {e}"
-        if answer:
+        if isinstance(answer, tuple):
+            await self.reply(answer[0], answer[1])
+        elif answer:
             await self.reply(answer)
+
+    async def _answer_callback(self, callback_id: str | None):
+        if not callback_id:
+            return
+        try:
+            await self.http.post(f"{self.base}/answerCallbackQuery", json={"callback_query_id": callback_id},
+                                 timeout=10)
+        except httpx.HTTPError:
+            pass
