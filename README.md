@@ -34,9 +34,9 @@ ensuite l'historique de ces créateurs. Ceux qui ont au moins 2 tokens au-dessus
 `/decouvrir`. Pour qu'il propose les devs sans les ajouter, mets `auto_add: false`
 dans `config.yaml` (rubrique `discovery`).
 
-**Chaînes** : Solana, Ethereum, Robinhood Chain et Elysium. Une adresse `0x…` (EVM) est
-la même sur les trois chaînes EVM : un dev ajouté avec une adresse `0x…` est surveillé sur
-les trois en même temps. Pour l'EVM, le bot demande toutes les quelques secondes à chaque
+**Chaînes** : Solana, Ethereum et Robinhood Chain. Une adresse `0x…` (EVM) est la même
+sur Ethereum et Robinhood Chain : un dev ajouté avec une adresse `0x…` est surveillé sur
+les deux en même temps. Pour l'EVM, le bot demande toutes les quelques secondes à chaque
 wallet suivi combien de transactions il a envoyées, et n'analyse que les blocs où il a agi.
 C'est gratuit, avec les RPC publics, et ne coûte rien tant qu'aucun dev `0x…` n'est suivi.
 
@@ -50,7 +50,7 @@ C'est gratuit, avec les RPC publics, et ne coûte rien tant qu'aucun dev `0x…`
 | Helius | Surveiller les wallets des devs, lire leurs transactions | 1 million de crédits/mois (le programme s'arrête de lui-même à 25 000/jour) |
 | GeckoTerminal | Calculer l'ATH des anciens tokens d'un dev | ~30 requêtes/min |
 | DexScreener | Suivre la mcap des tokens alertés | gratuit |
-| RPC publics EVM (publicnode, Robinhood, Kinetiq) | Surveiller les wallets `0x…` | gratuit, limité |
+| RPC publics EVM (publicnode, Robinhood) | Surveiller les wallets `0x…` | gratuit, limité |
 | CoinGecko / DexScreener | Prix du SOL (pour la mcap en $) | gratuit |
 | Telegram | Recevoir les alertes | gratuit |
 
@@ -70,10 +70,9 @@ C'est gratuit, avec les RPC publics, et ne coûte rien tant qu'aucun dev `0x…`
   porte la mention « Lancé au nom du dev ».
 - **EVM** : l'historique d'un dev (`/stats`) et la découverte automatique ne marchent pour
   l'instant que sur Solana. Sur les chaînes EVM, seuls les envois directs de monnaie
-  (ETH, HYPE) vers un wallet neuf sont suivis, pas ceux qui passent par un contrat. Les
+  (ETH) vers un wallet neuf sont suivis, pas ceux qui passent par un contrat. Les
   RPC publics peuvent être lents ou saturés : tu peux mettre ceux d'une offre gratuite
-  (Alchemy, QuickNode…) dans `config.yaml`. Elysium n'a pas encore d'explorateur de blocs
-  public connu, donc ses alertes n'ont que les liens DexScreener et GeckoTerminal.
+  (Alchemy, QuickNode…) dans `config.yaml`.
 - **Historique et ATH** : on examine les 300 dernières transactions du dev. Un
   dev très actif (qui trade beaucoup) peut avoir des tokens plus anciens non
   trouvés. L'ATH est calculé à partir du plus haut journalier, donc il est

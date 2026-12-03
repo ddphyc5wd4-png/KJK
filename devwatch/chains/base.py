@@ -20,10 +20,10 @@ if TYPE_CHECKING:
 
 
 class ChainAdapter(ABC):
-    name: str = ""               # identifiant interne : "solana", "ethereum", "robinhood", "elysium"
+    name: str = ""               # identifiant interne : "solana", "ethereum", "robinhood"
     label: str = ""              # nom affiché : "Solana", "Ethereum"…
     family: str = ""             # "solana" ou "evm" (format des adresses)
-    native: str = ""             # monnaie native : "SOL", "ETH", "HYPE"
+    native: str = ""             # monnaie native : "SOL", "ETH"
     min_funding: float = 0.0     # montant minimum (en monnaie native) pour suivre un wallet financé
     dexscreener_id: str | None = None
     geckoterminal_id: str | None = None

@@ -60,13 +60,6 @@ chains:
     poll_s: 4
     max_rps: 10
     explorer_url: ""       # vide = robinhoodchain.blockscout.com
-  elysium:
-    enabled: true
-    rpc_url: https://rpc.elysium.kinetiq.xyz
-    min_funding: 1.0       # en HYPE
-    poll_s: 4
-    max_rps: 10
-    explorer_url: ""       # aucun explorateur public connu pour l'instant
 
 stats:
   # Nombre de transactions récentes d'un dev examinées pour retrouver ses tokens

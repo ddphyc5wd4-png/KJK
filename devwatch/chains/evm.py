@@ -1,4 +1,5 @@
-"""Adaptateur EVM générique : Ethereum, Robinhood Chain, Elysium (un réglage par chaîne)."""
+"""Adaptateur EVM générique : Ethereum et Robinhood Chain (un réglage par chaîne).
+Ajouter une autre chaîne EVM = une ligne dans EVM_CHAINS + une rubrique dans config.yaml."""
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +31,6 @@ EVM_CHAINS = {
     "ethereum": EvmChainInfo("ethereum", "Ethereum", "ETH", 1, "ethereum", "eth", "https://etherscan.io"),
     "robinhood": EvmChainInfo("robinhood", "Robinhood Chain", "ETH", 4663, "robinhood", "robinhood",
                               "https://robinhoodchain.blockscout.com"),
-    "elysium": EvmChainInfo("elysium", "Elysium", "HYPE", 99901, "elysium", "elysium", ""),
 }
 
 

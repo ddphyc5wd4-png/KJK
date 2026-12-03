@@ -1,4 +1,4 @@
-"""Adaptateur EVM : fonctions pures (avec de vraies transactions Elysium / Robinhood Chain)
+"""Adaptateur EVM : fonctions pures (avec de vraies transactions)
 et scénarios complets avec un faux RPC (aucun appel réseau)."""
 import asyncio
 
@@ -20,8 +20,9 @@ CONTRACT = "0x00000000000000000000000000000000000000c1"
 
 # ---------------------------------------------------------------- vraies données
 
-def test_real_launchpad_creation_on_elysium():
-    real = load_real("real_evm_create_elysium")
+def test_real_launchpad_creation():
+    """Vraie création via un launchpad (relevée sur une L2 Arbitrum Orbit, même mécanique partout)."""
+    real = load_real("real_evm_create_launchpad")
     assert real["tx"]["to"]                                  # appel d'un launchpad, pas un déploiement direct
     assert may_create_contract(real["tx"])
     assert real["token"] in created_token_candidates(real["receipt"])
@@ -186,7 +187,9 @@ def test_existing_token_transfer_is_not_a_creation():
     assert app.tg.sent == []
 
 
-def test_elysium_links_without_explorer():
-    adapter = EvmAdapter(EVM_CHAINS["elysium"], FakeEvmRPC(), 1.0, 4)
+def test_links_without_explorer():
+    adapter = EvmAdapter(EVM_CHAINS["ethereum"], FakeEvmRPC(), 0.02, 6, explorer="")
     assert [n for n, _ in adapter.token_links("0xabc")] == ["DexScreener", "GeckoTerminal"]
     assert adapter.tx_url("0x1") is None
+    eth = EvmAdapter(EVM_CHAINS["ethereum"], FakeEvmRPC(), 0.02, 6)
+    assert eth.tx_url("0x1") == "https://etherscan.io/tx/0x1"

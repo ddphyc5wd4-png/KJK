@@ -1,6 +1,6 @@
-"""EVM (Ethereum, Robinhood Chain, Elysium…) : lecture des données (fonctions pures) et client RPC.
+"""EVM (Ethereum, Robinhood Chain…) : lecture des données (fonctions pures) et client RPC.
 
-Pourquoi on ne lit pas tous les blocs : sur Robinhood Chain et Elysium il y a ~10 blocs par
+Pourquoi on ne lit pas tous les blocs : sur Robinhood Chain il y a ~10 blocs par
 seconde ; tout télécharger ferait des dizaines de Go par jour. À la place, on demande
 régulièrement le *nonce* de chaque wallet surveillé (= nombre de transactions qu'il a
 envoyées). Quand il augmente, une recherche dichotomique retrouve le bloc exact, et on ne

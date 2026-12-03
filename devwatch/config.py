@@ -36,7 +36,7 @@ class EvmChainCfg:
     enabled: bool = True
     # RPC public gratuit (ou celui d'une offre gratuite Alchemy / QuickNode… si tu en as un)
     rpc_url: str = ""
-    # Montant minimum (en monnaie native : ETH ou HYPE) pour suivre un wallet financé
+    # Montant minimum (en monnaie native, ETH) pour suivre un wallet financé
     min_funding: float = 0.02
     # Fréquence de vérification des wallets surveillés (secondes)
     poll_s: float = 5
@@ -53,8 +53,6 @@ class ChainsCfg:
         rpc_url="https://ethereum-rpc.publicnode.com", min_funding=0.02, poll_s=6))
     robinhood: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
         rpc_url="https://rpc.mainnet.chain.robinhood.com", min_funding=0.02, poll_s=4))
-    elysium: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
-        rpc_url="https://rpc.elysium.kinetiq.xyz", min_funding=1.0, poll_s=4))
 
 
 @dataclass

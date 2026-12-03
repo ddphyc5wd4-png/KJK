@@ -2,7 +2,7 @@
 
 Chaque wallet relié, token et alerte est rattaché à une chaîne (solana, ethereum…).
 Un dev est rattaché à une *famille* d'adresses : une adresse Solana n'existe que sur
-Solana ; une adresse EVM (0x…) est la même sur Ethereum, Robinhood Chain et Elysium.
+Solana ; une adresse EVM (0x…) est la même sur Ethereum et Robinhood Chain.
 """
 from __future__ import annotations
 

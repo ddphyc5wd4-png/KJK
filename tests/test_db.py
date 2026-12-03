@@ -38,8 +38,8 @@ def test_evm_dev_is_watched_on_every_evm_chain_only():
     d = db()
     d.upsert_dev(EVM_DEV, "Bob")
     d.upsert_dev(DEV, "Alice")
-    w = d.watched({"solana": "solana", "ethereum": "evm", "elysium": "evm"})
-    assert ("ethereum", EVM_DEV.lower()) in w and ("elysium", EVM_DEV.lower()) in w
+    w = d.watched({"solana": "solana", "ethereum": "evm", "robinhood": "evm"})
+    assert ("ethereum", EVM_DEV.lower()) in w and ("robinhood", EVM_DEV.lower()) in w
     assert ("solana", EVM_DEV.lower()) not in w and ("ethereum", DEV) not in w
 
 
