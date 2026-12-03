@@ -5,11 +5,10 @@ import asyncio
 from devwatch.chains.evm import EVM_CHAINS, EvmAdapter
 from devwatch.chains.evm_tx import (created_token_candidates, decode_abi_string, first_block_where,
                                     is_plain_transfer, may_create_contract)
-from devwatch.config import Settings
 from devwatch.core import DevWatch
 from devwatch.db import Database
 
-from .fakes import FakeTelegram, drain
+from .fakes import FakeTelegram, drain, quick_settings
 from .fixtures import load_real
 
 DEV = "0x00000000000000000000000000000000000000d1"
@@ -124,7 +123,7 @@ def make(rpc):
     db = Database(":memory:")
     db.upsert_dev(DEV, "Bob", "dev")
     adapter = EvmAdapter(EVM_CHAINS["robinhood"], rpc, min_funding=0.02, poll_s=4)
-    app = DevWatch(Settings(), db, FakeTelegram(), http=None, adapters=[adapter])
+    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[adapter])
     asyncio.run(app.sync_watchers())
     return app, adapter
 

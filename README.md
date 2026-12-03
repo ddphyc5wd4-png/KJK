@@ -34,6 +34,10 @@ ensuite l'historique de ces créateurs. Ceux qui ont au moins 2 tokens au-dessus
 `/decouvrir`. Pour qu'il propose les devs sans les ajouter, mets `auto_add: false`
 dans `config.yaml` (rubrique `discovery`).
 
+**Lancement probable** : quand un dev suivi finance plusieurs wallets neufs d'un coup (souvent
+juste avant un lancement, pour acheter son propre token), tu reçois un seul message
+🚀 « lancement probable » au lieu d'un message par wallet.
+
 **Fiabilité** : si Telegram est injoignable, les alertes sont gardées et renvoyées dès que
 possible. Si une source de données reste coupée plus de 5 minutes, tu reçois un message ⚠️,
 puis ✅ quand elle revient. Chaque soir à 21 h, un récap des dernières 24 h arrive.

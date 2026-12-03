@@ -167,6 +167,22 @@ def format_new_link(chain_label: str, native: str, wallet: str, parent: Identity
     return "\n".join(lines)
 
 
+def format_bundle(chain_label: str, native: str, root: str, dev, wallets: list[tuple[str, float]],
+                  window_s: float) -> str:
+    """Un dev a financé plusieurs wallets neufs en peu de temps : lancement probable."""
+    name = esc((dev["name"] if dev else "") or short(root))
+    total = sum(a for _, a in wallets)
+    lines = [f"🚀 <b>{name}</b> a financé <b>{len(wallets)} wallets neufs</b> en moins de "
+             f"{window_s:.0f} s ({esc(chain_label)}) : <b>lancement probable</b>",
+             f"Total envoyé : {num(total)} {esc(native)}",
+             "Tous sont surveillés : dès que l'un d'eux crée un token, tu as l'alerte."]
+    for w, a in wallets[:8]:
+        lines.append(f"• <code>{esc(w)}</code> ({num(a)} {esc(native)})")
+    if len(wallets) > 8:
+        lines.append(f"… et {len(wallets) - 8} autre(s)")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------- suivi après alerte
 def _head(alert) -> str:
     return f"<b>{token_title(alert['name'], alert['symbol'])}</b>"

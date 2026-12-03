@@ -20,6 +20,10 @@ funding:
   link_ttl_days: 30
   # Message Telegram quand un dev suivi finance un wallet neuf (avant même la création du token)
   notify_new_link: true
+  # Les financements d'un même dev sont regroupés pendant N secondes : plusieurs wallets neufs
+  # financés d'un coup = message unique « 🚀 lancement probable ». (Les wallets sont surveillés
+  # tout de suite : seule la notification attend, l'alerte de création reste immédiate.)
+  group_window_s: 45
   # Adresses à ne jamais relier (exchanges, services…). Ajoute-en si tu vois des faux liens.
   ignore_destinations: []
 
@@ -58,7 +62,7 @@ chains:
     rpc_url: https://rpc.mainnet.chain.robinhood.com
     min_funding: 0.02      # en ETH (le gas de Robinhood Chain est en ETH)
     poll_s: 4
-    max_rps: 10
+    max_rps: 6             # le RPC public limite le débit (erreurs 429 observées au-delà)
     explorer_url: ""       # vide = robinhoodchain.blockscout.com
 
 stats:

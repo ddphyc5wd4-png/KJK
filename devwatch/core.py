@@ -10,8 +10,8 @@ import yaml
 
 from .config import Settings
 from .db import CATEGORIES, Database, Identity, address_family, normalize_address
-from .formatting import (TokenInfo, ago, esc, format_creation_alert, format_new_link, money, num,
-                         short, token_title)
+from .formatting import (TokenInfo, ago, esc, format_bundle, format_creation_alert, format_new_link,
+                         money, num, short, token_title)
 from .market import extract_links, fetch_metadata
 from .stats import recompute_dev_stats, refresh_recent_aths, update_dev_history
 
@@ -35,6 +35,7 @@ class DevWatch:
         self._tasks: set[asyncio.Task] = set()
         self._stats_running: set[str] = set()
         self._down_alerted: set[str] = set()   # flux pour lesquels l'alarme est partie
+        self._pending_links: dict[tuple[str, str], list] = {}   # financements en attente de regroupement
         self.discovery = None   # branché par __main__ si la chaîne Solana est active
         self.started_at = time.time()
 
@@ -174,10 +175,36 @@ class DevWatch:
         self.refresh_watched()
         await adapter.watch(dest)
         if f.notify_new_link:
-            await self.tg.send(format_new_link(adapter.label, adapter.native, dest, parent,
-                                               self.db.get_dev(parent.root_dev), amount, hops,
-                                               adapter.tx_url(tx_id)),
-                               buttons=[[("📋 Fiche du dev", f"dev|{parent.root_dev}")]])
+            # Les financements d'un même dev sont regroupés sur une courte fenêtre : financer
+            # plusieurs wallets neufs d'un coup annonce souvent un lancement (achats « bundle »).
+            key = (chain, parent.root_dev)
+            batch = self._pending_links.setdefault(key, [])
+            batch.append((dest, parent, amount, hops, tx_id))
+            if self.s.funding.group_window_s <= 0:
+                await self.flush_links(key)
+            elif len(batch) == 1:
+                self.spawn(self._flush_links_later(key))
+
+    async def _flush_links_later(self, key: tuple[str, str]):
+        await asyncio.sleep(self.s.funding.group_window_s)
+        await self.flush_links(key)
+
+    async def flush_links(self, key: tuple[str, str]):
+        batch = self._pending_links.pop(key, [])
+        if not batch:
+            return
+        chain, root = key
+        adapter = self.adapters[chain]
+        dev = self.db.get_dev(root)
+        buttons = [[("📋 Fiche du dev", f"dev|{root}")]]
+        if len(batch) == 1:
+            dest, parent, amount, hops, tx_id = batch[0]
+            await self.tg.send(format_new_link(adapter.label, adapter.native, dest, parent, dev, amount, hops,
+                                               adapter.tx_url(tx_id)), buttons=buttons)
+        else:
+            await self.tg.send(format_bundle(adapter.label, adapter.native, root, dev,
+                                             [(d, a) for d, _, a, _, _ in batch],
+                                             self.s.funding.group_window_s), buttons=buttons)
 
     async def warn_budget(self, chain: str, why: str):
         day = time.strftime("%Y-%m-%d")

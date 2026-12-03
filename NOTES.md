@@ -116,8 +116,26 @@
 - **2026-12-03** — 2ᵉ test réel de 12 min avec toutes les corrections : 13 alertes, 0 erreur,
   0 token sans nom, 2 regroupements, suivi cohérent.
 
+- **2026-12-03** — Passe qualité :
+  - `ruff` (config dans `pyproject.toml`) : 0 problème. **Bug trouvé** : les tâches de traitement
+    des transactions Solana n'étaient pas référencées, donc Python pouvait les supprimer en cours
+    de route ;
+  - couverture des tests de 66 % à 77 % : websocket Solana testé contre un faux serveur local
+    (reconnexion, réabonnement), clients HTTP avec `httpx.MockTransport`, commande `check`,
+    point d'entrée ;
+  - sécurité : les métadonnées (adresse choisie par le créateur du token) ne sont jamais lues
+    depuis une adresse locale ou privée, même après une redirection, et la durée totale est limitée ;
+  - le `pip` du `.venv` du conteneur pointe vers l'ancien dossier `memebot` : utiliser
+    `.venv/bin/python -m pip`.
+- **2026-12-03** — **Signal « lancement probable »** : les financements d'un même dev sont regroupés
+  pendant `funding.group_window_s` (45 s). Plusieurs wallets neufs = un seul message 🚀. Les wallets
+  sont surveillés tout de suite, seule la notification attend.
+- **2026-12-03** — Test réel du bot complet sur l'EVM (6 min) : chaîne de financement à 2 sauts sur
+  Ethereum suivie en direct ; 429 du RPC public Robinhood sur des wallets très actifs, gérés par les
+  nouvelles tentatives. `max_rps` de Robinhood baissé à 6.
+
 ## État
-- 90 tests automatiques OK (dont des données réelles Solana et EVM dans `tests/data/`).
+- 112 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

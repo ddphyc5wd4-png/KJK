@@ -116,3 +116,11 @@ def drain(app):
         while app._tasks:
             await asyncio.gather(*list(app._tasks))
     return _wait()
+
+
+def quick_settings():
+    """Réglages par défaut, mais notifications de financement immédiates (pas d'attente de 45 s)."""
+    from devwatch.config import Settings
+    s = Settings()
+    s.funding.group_window_s = 0
+    return s

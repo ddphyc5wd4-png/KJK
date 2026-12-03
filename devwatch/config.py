@@ -15,6 +15,7 @@ class FundingCfg:
     max_hops: int = 2
     link_ttl_days: float = 30
     notify_new_link: bool = True
+    group_window_s: float = 45
     ignore_destinations: list[str] = field(default_factory=list)
 
 
@@ -52,7 +53,7 @@ class ChainsCfg:
     ethereum: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
         rpc_url="https://ethereum-rpc.publicnode.com", min_funding=0.02, poll_s=6))
     robinhood: EvmChainCfg = field(default_factory=lambda: EvmChainCfg(
-        rpc_url="https://rpc.mainnet.chain.robinhood.com", min_funding=0.02, poll_s=4))
+        rpc_url="https://rpc.mainnet.chain.robinhood.com", min_funding=0.02, poll_s=4, max_rps=6))
 
 
 @dataclass

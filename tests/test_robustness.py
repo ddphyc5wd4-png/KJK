@@ -9,12 +9,11 @@ import websockets
 from devwatch.chains.base import StreamHealth
 from devwatch.chains.evm import EVM_CHAINS, EvmAdapter
 from devwatch.chains.solana_ws import run_pumpportal
-from devwatch.config import Settings
 from devwatch.core import DevWatch
 from devwatch.db import Database
 from devwatch.telegram import MAX_LEN, Telegram, split_message
 
-from .fakes import FakeEvmAdapter, FakeTelegram, drain
+from .fakes import FakeEvmAdapter, FakeTelegram, drain, quick_settings
 from .test_evm import DEV as EVM_DEV, NEW as EVM_NEW, FakeEvmRPC
 
 
@@ -125,7 +124,7 @@ class HealthAdapter(FakeEvmAdapter):
 
 def test_stream_alarm_once_then_recovery():
     a = HealthAdapter()
-    app = DevWatch(Settings(), Database(":memory:"), FakeTelegram(), http=None, adapters=[a])
+    app = DevWatch(quick_settings(), Database(":memory:"), FakeTelegram(), http=None, adapters=[a])
     a.h.ok()
     a.h.down()
     now = time.time()
@@ -144,7 +143,7 @@ def test_stream_alarm_once_then_recovery():
 def make_app():
     db = Database(":memory:")
     db.upsert_dev("0xabcdef0123456789abcdef0123456789abcdef01", "Bob", "dev", "très fort")
-    app = DevWatch(Settings(), db, FakeTelegram(), http=None, adapters=[FakeEvmAdapter()])
+    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[FakeEvmAdapter()])
     asyncio.run(app.sync_watchers())
     return app
 
@@ -213,7 +212,7 @@ def test_evm_new_wallet_creating_before_next_poll_is_caught():
     db = Database(":memory:")
     db.upsert_dev(EVM_DEV, "Bob")
     adapter = EvmAdapter(EVM_CHAINS["robinhood"], rpc, 0.02, 4)
-    app = DevWatch(Settings(), db, FakeTelegram(), http=None, adapters=[adapter])
+    app = DevWatch(quick_settings(), db, FakeTelegram(), http=None, adapters=[adapter])
 
     async def go():
         await app.sync_watchers()

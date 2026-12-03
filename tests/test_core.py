@@ -18,6 +18,7 @@ EVM_NEW = "0x1111111111111111111111111111111111111111"
 
 def make_app(rpc=None, extra_adapters=(), pumpportal=False, **funding):
     s = Settings()
+    s.funding.group_window_s = 0          # notifications de financement immédiates dans ces tests
     for k, v in funding.items():
         setattr(s.funding, k, v)
     db = Database(":memory:")
@@ -393,3 +394,35 @@ def test_export_roundtrips_through_devs_yaml(tmp_path):
     data = yaml.safe_load(html.unescape(re.search(r"<pre>(.*)</pre>", txt, re.S).group(1)))
     wallets = {d["wallet"]: d for d in data["devs"]}
     assert wallets[DEV]["categorie"] == "personnalite" and wallets[EVM_DEV]["nom"] == "Bob le dev"
+
+
+def test_several_fresh_wallets_funded_at_once_give_one_launch_signal():
+    """Avant un lancement, un dev finance souvent plusieurs wallets neufs d'un coup."""
+    w = [f"Bund1e{c}AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" for c in "BCDEF"]
+    rpc = FakeRPC(txs={f"t{i}": transfer_tx(DEV, w[i], 1_000_000_000) for i in range(5)},
+                  sig_counts={x: 1 for x in w})
+    app = make_app(rpc)
+    app.s.funding.group_window_s = 0.2
+
+    async def go():
+        for i in range(5):
+            await sol(app).on_wallet_logs(DEV, logs(f"t{i}", TRANSFER_LOGS))
+        assert all(x in sol(app).watching for x in w)      # surveillés tout de suite
+        assert app.tg.sent == []                             # notification pas encore partie
+        await drain(app)
+    run(go())
+    assert len(app.tg.sent) == 1
+    msg = app.tg.sent[0]
+    assert "5 wallets neufs" in msg and "lancement probable" in msg and "5,00 SOL" in msg
+
+
+def test_single_funding_still_gives_normal_message():
+    rpc = FakeRPC(txs={"t1": transfer_tx(DEV, NEW, 2_500_000_000)}, sig_counts={NEW: 1})
+    app = make_app(rpc)
+    app.s.funding.group_window_s = 0.1
+
+    async def go():
+        await sol(app).on_wallet_logs(DEV, logs("t1", TRANSFER_LOGS))
+        await drain(app)
+    run(go())
+    assert len(app.tg.sent) == 1 and "vient de financer un wallet neuf" in app.tg.sent[0]

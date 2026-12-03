@@ -8,6 +8,7 @@ import pytest
 
 from devwatch.chains.evm_tx import EvmRPC
 from devwatch.chains.solana_tx import CreditBudgetExceeded, SolanaRPC
+from devwatch.config import Settings
 from devwatch.market import (DexScreener, GeckoTerminal, SolPrice, best_pairs, extract_links,
                              fetch_metadata)
 
@@ -248,3 +249,46 @@ def test_metadata_never_fetched_from_local_or_private_addresses():
     assert res[:6] == [{}] * 6
     assert res[6] == {"description": "ok"}
     assert not any("192.168" in u or "127.0.0.1" in u or "localhost" in u for u in seen)
+
+
+# ---------------------------------------------------------------- commande check (réponses simulées)
+
+def test_check_telegram_cases():
+    from devwatch.check import FAIL, OK, check_telegram
+    s = Settings()
+    s.telegram_bot_token, s.telegram_chat_id = "TOK", "12345"
+
+    def make(get_me, get_chat):
+        def handler(req):
+            if req.url.path.endswith("/getMe"):
+                return httpx.Response(get_me, json={"ok": get_me == 200, "result": {"username": "monbot"}})
+            return httpx.Response(get_chat, json={})
+        return handler
+
+    async def go(h, settings=s):
+        async with client(h) as http:
+            return await check_telegram(http, settings)
+    r = run(go(make(401, 200)))
+    assert r[0].status == FAIL and "BotFather" in r[0].detail
+    r = run(go(make(200, 400)))
+    assert r[0].status == OK and "@monbot" in r[0].detail and r[1].status == FAIL and "Démarrer" in r[1].detail
+    r = run(go(make(200, 200)))
+    assert [x.status for x in r] == [OK, OK]
+    empty = Settings()
+    assert run(go(make(200, 200), empty))[0].status == FAIL
+
+
+def test_check_evm_detects_wrong_chain():
+    from devwatch.check import FAIL, OK, check_evm
+    s = Settings()
+
+    def handler(req):
+        chain = "0x1" if "publicnode" in str(req.url) else "0x2105"     # Robinhood répond comme Base : erreur
+        return httpx.Response(200, json={"result": chain})
+
+    async def go():
+        async with client(handler) as http:
+            return await check_evm(http, s)
+    r = {x.what: x for x in run(go())}
+    assert r["Ethereum"].status == OK
+    assert r["Robinhood Chain"].status == FAIL and "4663" in r["Robinhood Chain"].detail
