@@ -37,6 +37,12 @@ dans `config.yaml` (rubrique `discovery`).
 **Vitesse** : l'alerte part dès que la création est vue. La description et les liens du projet,
 souvent lents à charger, sont ajoutés quelques secondes plus tard en complétant le même message.
 
+**Score des devs** : chaque dev a un score sur 100 (🟢 70 et plus, 🟡 40 à 69, 🔴 moins de 40),
+calculé à partir de son historique (gros succès, moyenne des ATH) et des **résultats réels des
+alertes passées** (combien ont fait ×2, combien se sont effondrées). Il est affiché dans chaque
+alerte, dans `/dev` et `/devs`. Le dimanche soir, un bilan de la semaine propose aussi de ne plus
+suivre les devs qui ne donnent rien.
+
 **Lancement probable** : quand un dev suivi finance plusieurs wallets neufs d'un coup (souvent
 juste avant un lancement, pour acheter son propre token), tu reçois un seul message
 🚀 « lancement probable » au lieu d'un message par wallet.
@@ -245,6 +251,7 @@ Chaque alerte a trois boutons : **📋 Fiche du dev**, **📊 Historique** (lanc
 | `/devs` | liste des devs suivis, avec leurs stats |
 | `/qui <token>` | qui a lancé ce token ? Son historique, et si c'est un bon dev, avec un bouton « ➕ Suivre ce dev » |
 | `/export` | ta liste de devs au format `devs.yaml`, à copier pour la sauvegarder |
+| `/semaine` | bilan de la semaine : meilleures alertes, classement des devs, devs à ne plus suivre (aussi envoyé le dimanche soir) |
 | `/recap` | récapitulatif des dernières 24 h (envoyé aussi chaque soir à 21 h) |
 | `/suivi` | tokens alertés en cours de suivi, avec leur multiple actuel |
 | `/liens` | derniers wallets neufs financés par des devs suivis |

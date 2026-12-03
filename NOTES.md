@@ -160,8 +160,15 @@
   propose un bouton « ➕ Suivre ce dev ». Testé en réel : CATE (Solana), 4/4 tokens Robinhood récents.
   GeckoTerminal ne donne pas toujours `developer_address` (vide pour PEPE et des tokens Robinhood).
 
+- **2026-12-03** — **Score et performance des devs** (`performance.py`) : résultat réel des alertes
+  passées (multiple atteint mesuré depuis `min_ref_mcap_usd`, effondrements, ventes du dev), score
+  0-100 expliqué (historique 60 pts, résultats 40 pts, malus si le dev revend tout). Affiché dans les
+  alertes (alertes PASSÉES seulement), `/dev`, `/devs` (triés). **Bilan hebdomadaire** (dimanche avec
+  le récap, `/semaine`) : meilleures alertes, classement, suggestions « à ne plus suivre » (3 alertes
+  ou plus en 30 j sans ×2) avec bouton.
+
 ## État
-- 127 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
+- 133 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.

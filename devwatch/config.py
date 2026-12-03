@@ -102,6 +102,8 @@ class AlertCfg:
     stream_down_alarm_s: float = 300
     # Heure (de l'ordinateur) du récapitulatif quotidien sur Telegram ; -1 = désactivé
     daily_recap_hour: int = 21
+    # Jour du bilan hebdomadaire (0 = lundi … 6 = dimanche), envoyé avec le récap du soir ; -1 = jamais
+    weekly_report_day: int = 6
     # Au-delà de N alertes en 1 h pour un même dev, les suivantes sont regroupées (0 = pas de limite)
     max_alerts_per_dev_per_hour: int = 3
 

@@ -557,3 +557,15 @@ def test_letsbonk_pumpportal_with_real_signer_gives_real_token():
     txt = app.tg.sent[0]
     assert BONK_REAL_MINT in txt and msg["mint"] not in txt
     assert "letsbonk" in txt and "Achat du dev" not in txt and "MCap à la création" not in txt
+
+
+def test_alert_shows_score_from_previous_alerts_only():
+    app = make_app()
+
+    async def go():
+        await sol(app).on_pumpportal_create(pumpportal_create(creator=DEV))
+        await drain(app)
+    run(go())
+    msg = app.tg.sent[0]
+    assert "Score du dev" in msg and "première alerte pour ce dev" in msg
+    assert "MCap à la création : 30 SOL" in msg          # prix du SOL inconnu : pas de « ? »

@@ -98,7 +98,7 @@ def token_title(name: str, symbol: str) -> str:
 
 def format_creation_alert(t: TokenInfo, ident: Identity, dev, past_tokens: list, big_ath: float,
                           top_n: int, chain_label: str, explorer_links: list[tuple[str, str]],
-                          now: float | None = None) -> str:
+                          now: float | None = None, score_line: str = "") -> str:
     lines = ["🚨 <b>NOUVEAU TOKEN D'UN DEV SUIVI</b>", ""]
     lines.append(f"🪙 <b>{token_title(t.name, t.symbol)}</b>")
     lines.append(f"Contrat : <code>{esc(t.token)}</code>")
@@ -117,13 +117,16 @@ def format_creation_alert(t: TokenInfo, ident: Identity, dev, past_tokens: list,
         lines.append(s)
     elif t.dev_buy_pct:
         lines.append(f"Achat du dev à la création : ~{num(t.dev_buy_pct, 1)} % de la supply")
-    if t.mcap_usd is not None or t.mcap_native is not None:
-        s = f"MCap à la création : {money(t.mcap_usd)}"
-        if t.mcap_native is not None:
-            s += f" ({t.mcap_native:.0f} {esc(t.native)})"
-        lines.append(s)
+    if t.mcap_usd is not None and t.mcap_native is not None:
+        lines.append(f"MCap à la création : {money(t.mcap_usd)} ({t.mcap_native:.0f} {esc(t.native)})")
+    elif t.mcap_usd is not None:
+        lines.append(f"MCap à la création : {money(t.mcap_usd)}")
+    elif t.mcap_native is not None:
+        lines.append(f"MCap à la création : {t.mcap_native:.0f} {esc(t.native)}")
 
     lines += ["", f"👤 <b>{dev_title(dev)}</b>"]
+    if score_line:
+        lines.append(score_line)
     lines.append(f"Wallet créateur : <code>{esc(t.creator)}</code>")
     if t.deployed_by:
         lines.append(f"ℹ️ Lancé <b>au nom du dev</b> par un autre wallet : <code>{esc(t.deployed_by)}</code>")

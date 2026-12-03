@@ -13,6 +13,7 @@ from .db import CATEGORIES, Database, Identity, address_family, normalize_addres
 from .formatting import (TokenInfo, ago, esc, format_bundle, format_creation_alert, format_new_link,
                          money, num, short, token_title)
 from .market import extract_links, fetch_metadata
+from .performance import dev_performance, dev_score, peak_multiple, score_badge
 from .stats import recompute_dev_stats, refresh_recent_aths, update_dev_history
 
 log = logging.getLogger(__name__)
@@ -158,10 +159,20 @@ class DevWatch:
 
     def _alert_text(self, info: TokenInfo, ident: Identity, dev) -> str:
         adapter = self.adapters.get(info.chain)
+        score, _, perf = self.dev_score(ident.root_dev, exclude_token=info.token)
+        past = perf.summary() if perf.alerts else "première alerte pour ce dev"
+        score_line = f"{score_badge(score)} Score du dev : <b>{score}/100</b> — alertes passées : {past}"
         return format_creation_alert(
             info, ident, dev, self.db.dev_tokens(ident.root_dev), self.s.stats.big_ath_usd,
             self.s.alert.top_past_tokens, adapter.label if adapter else info.chain,
-            adapter.token_links(info.token) if adapter else [])
+            adapter.token_links(info.token) if adapter else [], score_line=score_line)
+
+    def dev_score(self, wallet: str, exclude_token: str | None = None):
+        """(score 0-100, raisons, performance après alerte) d'un dev."""
+        alerts = [a for a in self.db.alerts_of_dev(wallet, limit=1000) if a["token"] != exclude_token]
+        perf = dev_performance(alerts, self.s.followup.min_ref_mcap_usd)
+        score, reasons = dev_score(self.db.get_dev(wallet), perf, self.s.stats.big_ath_usd)
+        return score, reasons, perf
 
     @staticmethod
     def dev_buttons(wallet: str):
@@ -312,6 +323,53 @@ class DevWatch:
             lines.append(f"Crédits Helius aujourd'hui : {self.db.credits_today()}")
         return "\n".join(lines)
 
+    def weekly_report(self, now: float | None = None) -> tuple[str, list]:
+        """Bilan des 7 derniers jours + suggestions. Retourne (texte, boutons)."""
+        now = now or time.time()
+        min_ref = self.s.followup.min_ref_mcap_usd
+        alerts = [a for a in self.db.alerts_since(now - 7 * 86400) if not a["muted"]]
+        lines = ["📊 <b>Bilan de la semaine</b>", ""]
+        if not alerts:
+            lines.append("Aucune alerte cette semaine.")
+        else:
+            perf = dev_performance(alerts, min_ref)
+            lines.append(f"🚨 {perf.alerts} alerte(s) — résultat connu pour {perf.measured} : "
+                         f"{perf.x2} à ×2+, {perf.x5} à ×5+, {perf.x10} à ×10+, {perf.collapses} effondrement(s)")
+            ranked = sorted(((peak_multiple(a, min_ref) or 0, a) for a in alerts), key=lambda x: -x[0])
+            best = [(m, a) for m, a in ranked if m >= 1][:3]
+            if best:
+                lines += ["", "🏆 <b>Meilleures alertes</b>"] + [
+                    f"• {token_title(a['name'], a['symbol'])} : ×{num(m, 1)} (dev "
+                    f"{esc((self.db.get_dev(a['root_dev']) or {'name': ''})['name'] or short(a['root_dev']))})"
+                    for m, a in best]
+            by_dev: dict[str, list] = {}
+            for a in alerts:
+                by_dev.setdefault(a["root_dev"], []).append(a)
+            lines += ["", "👥 <b>Devs actifs cette semaine</b>"]
+            for root, rows in sorted(by_dev.items(), key=lambda kv: -self.dev_score(kv[0])[0])[:10]:
+                dev = self.db.get_dev(root)
+                score = self.dev_score(root)[0]
+                lines.append(f"• {score_badge(score)} {esc((dev['name'] if dev else '') or short(root))} "
+                             f"({score}/100) : {dev_performance(rows, min_ref).summary()}")
+        # Suggestions : devs qui ne donnent rien depuis un mois
+        buttons = []
+        month = self.db.alerts_since(now - 30 * 86400)
+        weak = []
+        for root in {a["root_dev"] for a in month}:
+            p = dev_performance([a for a in month if a["root_dev"] == root], min_ref)
+            if p.measured >= 3 and p.x2 == 0 and self.db.get_dev(root) is not None:
+                weak.append((root, p))
+        if weak:
+            lines += ["", "💡 <b>À ne plus suivre ?</b> (3 alertes ou plus en 30 jours, aucune à ×2)"]
+            for root, p in weak[:5]:
+                dev = self.db.get_dev(root)
+                lines.append(f"• {esc(dev['name'] or short(root))} : {p.summary()}")
+                buttons.append([(f"🔕 Ne plus suivre {(dev['name'] or short(root))[:20]}", f"askdel|{root}")])
+        found = self.db.discoveries_since(now - 7 * 86400)
+        lines += ["", f"🔎 Devs découverts cette semaine : {len(found)} | "
+                      f"👀 nouveaux wallets reliés : {len(self.db.links_since(now - 7 * 86400))}"]
+        return "\n".join(lines), buttons
+
     async def recap_loop(self):
         hour = self.s.alert.daily_recap_hour
         if hour is None or hour < 0:
@@ -325,6 +383,9 @@ class DevWatch:
             await asyncio.sleep(target - now)
             try:
                 await self.tg.send(self.daily_recap(), force=True)
+                if time.localtime().tm_wday == self.s.alert.weekly_report_day:
+                    text, buttons = self.weekly_report()
+                    await self.tg.send(text, force=True, buttons=buttons)
             except Exception:
                 log.exception("Récap quotidien")
 
@@ -339,6 +400,9 @@ class DevWatch:
                  f"Ajouté par : {esc(dev['source'])}, il y a {ago(dev['added_at'])}"]
         chains = [a.label for a in self.adapters_for(dev["wallet"])]
         lines.append("Surveillé sur : " + (", ".join(chains) if chains else "aucune chaîne active"))
+        score, reasons, perf = self.dev_score(dev["wallet"])
+        lines.append(f"{score_badge(score)} <b>Score : {score}/100</b> ({esc(', '.join(reasons))})")
+        lines.append(f"Résultats après alerte : {perf.summary()}")
         if dev["notes"]:
             lines.append(f"Notes : {esc(dev['notes'])}")
         if dev["stats_updated_at"]:
@@ -569,6 +633,8 @@ class DevWatch:
             return "🔍 Je cherche qui a lancé ce token (jusqu'à quelques minutes)…"
         if cmd == "/export":
             return self.export_devs()
+        if cmd == "/semaine":
+            return self.weekly_report()
         if cmd == "/recap":
             return self.daily_recap()
         if cmd == "/decouvrir":
@@ -582,11 +648,12 @@ class DevWatch:
             devs = self.db.list_devs()
             if not devs:
                 return "Aucun dev suivi. Ajoute-en avec /adddev ou dans devs.yaml."
-            lines = [f"<b>{len(devs)} devs suivis</b>"]
-            for d in devs[:60]:
+            scored = sorted(((self.dev_score(d["wallet"])[0], d) for d in devs), key=lambda x: -x[0])
+            lines = [f"<b>{len(devs)} devs suivis</b> (du meilleur score au moins bon)"]
+            for score, d in scored[:60]:
                 stats = (f" — {d['tokens_big'] or 0} gros / {d['tokens_created'] or 0} tokens, "
                          f"meilleur {money(d['max_ath_usd'])}") if d["stats_updated_at"] else ""
-                lines.append(f"• {esc(d['name'] or short(d['wallet']))} "
+                lines.append(f"• {score_badge(score)} {score} — {esc(d['name'] or short(d['wallet']))} "
                              f"[{CATEGORIES.get(d['category'], d['category'])}] "
                              f"<code>{esc(d['wallet'])}</code>{stats}")
             return "\n".join(lines)
@@ -638,6 +705,7 @@ HELP = """<b>devwatch</b> — alerte quand un dev suivi crée un token
 /dev &lt;wallet&gt; — fiche complète d'un dev (tokens, wallets reliés, alertes)
 /devs — liste des devs suivis
 /recap — récapitulatif des dernières 24 h
+/semaine — bilan de la semaine : meilleures alertes, classement des devs, suggestions
 /qui &lt;token&gt; — qui a lancé ce token ? bon dev ou pas ? (avec bouton pour le suivre)
 /export — ta liste de devs au format devs.yaml (sauvegarde)
 /liens — derniers nouveaux wallets détectés

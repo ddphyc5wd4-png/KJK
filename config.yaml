@@ -134,6 +134,8 @@ alert:
   stream_down_alarm_s: 300
   # Heure (de l'ordinateur) du récapitulatif quotidien sur Telegram. -1 = désactivé.
   daily_recap_hour: 21
+  # Jour du bilan hebdomadaire (0 = lundi … 6 = dimanche), envoyé avec le récap du soir. -1 = jamais.
+  weekly_report_day: 6
   # Un dev qui lance des tokens en série : au-delà de N alertes en 1 h, un seul message
   # « lance en série », puis les suivantes sont regroupées dans le récap (/recap). 0 = pas de limite.
   max_alerts_per_dev_per_hour: 3
