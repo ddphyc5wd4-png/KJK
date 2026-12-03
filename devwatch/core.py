@@ -189,6 +189,10 @@ class DevWatch:
         await asyncio.sleep(self.s.funding.group_window_s)
         await self.flush_links(key)
 
+    async def flush_all_links(self):
+        for key in list(self._pending_links):
+            await self.flush_links(key)
+
     async def flush_links(self, key: tuple[str, str]):
         batch = self._pending_links.pop(key, [])
         if not batch:

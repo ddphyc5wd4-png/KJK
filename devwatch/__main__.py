@@ -106,6 +106,10 @@ async def cmd_run(s: Settings):
         log.info("Arrêt…")
         for t in tasks:
             t.cancel()
+        try:   # notifications de financement encore en attente de regroupement : on les envoie
+            await asyncio.wait_for(app.flush_all_links(), 10)
+        except Exception:  # pragma: no cover
+            log.exception("Envoi des notifications en attente")
         for a in app.adapters.values():
             await a.stop()
     db.close()

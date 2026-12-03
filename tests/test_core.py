@@ -446,3 +446,18 @@ def test_full_real_story_funding_then_creation():
     assert len(alert) == 1
     assert "A4GrPbosf6EYspS1boHT9sadvsRyxRQDE5GNtgsJMrin" in alert[0]
     assert "Nouveau wallet probable de Dev réel" in alert[0] and "2,06 SOL" in alert[0]
+
+
+def test_pending_funding_notifications_are_sent_on_shutdown():
+    rpc = FakeRPC(txs={"t1": transfer_tx(DEV, NEW, 2_500_000_000)}, sig_counts={NEW: 1})
+    app = make_app(rpc)
+    app.s.funding.group_window_s = 3600          # ne partirait qu'au bout d'une heure
+
+    async def go():
+        await sol(app).on_wallet_logs(DEV, logs("t1", TRANSFER_LOGS))
+        assert app.tg.sent == []
+        await app.flush_all_links()               # ce que fait l'arrêt du bot
+        for t in list(app._tasks):
+            t.cancel()
+    run(go())
+    assert len(app.tg.sent) == 1 and "wallet neuf" in app.tg.sent[0]
