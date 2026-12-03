@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from ..formatting import TokenInfo, platform_of
+from ..formatting import PLATFORMS, TokenInfo, platform_of
 from .base import ChainAdapter, StreamHealth
 from .solana_pda import (PUMP_PROGRAM, metaplex_metadata_address, parse_bonding_curve_creators,
                          parse_metaplex_metadata, pump_bonding_curve)
@@ -110,34 +110,50 @@ class SolanaAdapter(ChainAdapter):
         self.core.spawn(self._alert_pumpportal(ident, msg, creator))
 
     async def _alert_pumpportal(self, ident, msg: dict, creator: str, deployed_by: str = ""):
-        mint = await self.verified_mint(msg)
+        mint = await self.verified_mint(msg, expected_signer=None if deployed_by else creator)
         if mint is None:
             return
         info = self._info_from_pumpportal(msg, creator)
         info.token = mint
+        if msg.get("pool") != "pump" or mint != msg.get("mint"):
+            # Chiffres de PumpPortal non fiables ici (cas réel letsbonk : « achat de 100 % de la
+            # supply », mcap de 6 000 SOL) : on ne les affiche pas, et on lit le nom sur la chaîne.
+            info.dev_buy_native = info.dev_buy_pct = info.mcap_native = None
+            info.platform = PLATFORMS.get(msg.get("pool"), info.platform)
+            if not info.name:
+                md = await self.read_token_metadata(mint)
+                info.name, info.symbol = md.get("name", ""), md.get("symbol", "")
         if deployed_by:
             info.deployed_by = deployed_by
             info.source = "pumpportal-declare"
         await self.core.on_creation(ident, info, msg.get("uri") or "")
 
-    async def verified_mint(self, msg: dict) -> str | None:
-        """Vérifie l'adresse du token annoncée par PumpPortal. Pour pump.fun, l'adresse de la bonding
-        curve se calcule à partir du token : si elle ne correspond pas, on relit la vraie transaction."""
-        mint, bc = msg.get("mint"), msg.get("bondingCurveKey")
-        ok = mint not in QUOTE_MINTS
-        if ok and msg.get("pool") == "pump" and bc:
-            ok = pump_bonding_curve(mint) == bc
-        if ok:
+    async def verified_mint(self, msg: dict, expected_signer: str | None = None) -> str | None:
+        """Vérifie l'adresse du token annoncée par PumpPortal.
+        - pump.fun : l'adresse de la bonding curve se calcule à partir du token ; si elle ne correspond
+          pas (cas réel : lancements cotés en WBTC), on relit la vraie transaction.
+        - autres plateformes (letsbonk…) : cas réel, PumpPortal a annoncé une monnaie de cotation comme
+          token ET un « créateur » absent de la transaction. On relit TOUJOURS la transaction, et le dev
+          suivi doit l'avoir signée."""
+        mint, bc, pool = msg.get("mint"), msg.get("bondingCurveKey"), msg.get("pool")
+        if pool == "pump" and mint not in QUOTE_MINTS and bc and pump_bonding_curve(mint) == bc:
             return mint
-        log.warning("PumpPortal : adresse de token incohérente (%s) pour %s, vérification sur la chaîne",
-                    mint, msg.get("signature"))
+        if pool == "pump":
+            log.warning("PumpPortal : adresse de token incohérente (%s) pour %s, vérification sur la chaîne",
+                        mint, msg.get("signature"))
         try:
             tx = await self.rpc.get_transaction(msg.get("signature") or "")
         except Exception as e:
             log.warning("Impossible de relire la transaction %s : %s", msg.get("signature"), e)
             return None
-        mints = [m for m in extract_new_mints(tx or {}) if m not in QUOTE_MINTS]
-        if bc and msg.get("pool") == "pump":
+        if not tx:
+            return None
+        if pool != "pump" and expected_signer and expected_signer not in signers(tx):
+            log.warning("PumpPortal (%s) : %s n'a pas signé la création %s, alerte ignorée",
+                        pool, expected_signer, msg.get("signature"))
+            return None
+        mints = [m for m in extract_new_mints(tx) if m not in QUOTE_MINTS]
+        if bc and pool == "pump":
             mints = [m for m in mints if pump_bonding_curve(m) == bc] or mints
         return mints[0] if mints else None
 

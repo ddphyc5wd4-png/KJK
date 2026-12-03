@@ -501,3 +501,59 @@ def test_no_edit_when_metadata_brings_nothing(monkeypatch):
         await drain(app)
     run(go())
     assert len(app.tg.sent) == 1 and app.tg.edits == []
+
+
+# ---------------------------------------------------------------- letsbonk (données réelles)
+
+BONK_REAL_CREATOR = "D5A8oW32as79KX7GsQC9AQwV8hTLjFhCYYqKtPPUWkAp"
+BONK_REAL_MINT = "DfKiVJzBeMqmUhBaMcnBKeUb8H3orR9MCXsef4Lmr7CF"
+
+
+def test_real_letsbonk_pumpportal_message_is_not_trusted():
+    """Cas réel : pour cette création letsbonk, PumpPortal annonçait une monnaie de cotation comme
+    token et un « créateur » absent de la transaction. Même si ce « créateur » est suivi : pas d'alerte."""
+    msg = load_real("real_pumpportal_bonk_msg")
+    tx = load_real("real_create_letsbonk")
+    rpc = FakeRPC(txs={msg["signature"]: tx})
+    app = make_app(rpc)
+    app.db.upsert_dev(msg["traderPublicKey"], "Faux créateur")
+    run(app.sync_watchers())
+
+    async def go():
+        await sol(app).on_pumpportal_create(msg)
+        await drain(app)
+    run(go())
+    assert app.tg.sent == []
+
+
+def test_real_letsbonk_creation_detected_via_dev_wallet():
+    tx = load_real("real_create_letsbonk")
+    rpc = FakeRPC(txs={"c": tx})
+    rpc.accounts = {BONK_REAL_MINT: {"data": {"parsed": {"info": {"extensions": [
+        {"extension": "tokenMetadata", "state": {"name": "QuantumPad", "symbol": "QPAD", "uri": ""}}]}}}}}
+    app = make_app(rpc)
+    app.db.upsert_dev(BONK_REAL_CREATOR, "Dev letsbonk")
+    run(app.sync_watchers())
+    run(sol(app).on_wallet_logs(BONK_REAL_CREATOR, logs("c", tx["meta"]["logMessages"])))
+    assert len(app.tg.sent) == 1
+    assert BONK_REAL_MINT in app.tg.sent[0] and "QuantumPad" in app.tg.sent[0] and "Dev letsbonk" in app.tg.sent[0]
+
+
+def test_letsbonk_pumpportal_with_real_signer_gives_real_token():
+    """Si PumpPortal annonce le bon créateur : on prend quand même le token RÉELLEMENT créé."""
+    msg = dict(load_real("real_pumpportal_bonk_msg"))
+    msg["traderPublicKey"] = BONK_REAL_CREATOR
+    tx = load_real("real_create_letsbonk")
+    rpc = FakeRPC(txs={msg["signature"]: tx})
+    app = make_app(rpc)
+    app.db.upsert_dev(BONK_REAL_CREATOR, "Dev letsbonk")
+    run(app.sync_watchers())
+
+    async def go():
+        await sol(app).on_pumpportal_create(msg)
+        await drain(app)
+    run(go())
+    assert len(app.tg.sent) == 1
+    txt = app.tg.sent[0]
+    assert BONK_REAL_MINT in txt and msg["mint"] not in txt
+    assert "letsbonk" in txt and "Achat du dev" not in txt and "MCap à la création" not in txt

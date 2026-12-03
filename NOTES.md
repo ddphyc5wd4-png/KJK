@@ -142,7 +142,12 @@
 - **2026-12-03** — Test « histoire réelle complète » : vrai financement ABNL41… → 9uEVsj…, puis vraie
   création A4GrPb… par 9uEVsj… → alerte « nouveau wallet probable ». Test EVM complet de 6 min :
   5 wallets neufs reliés (dont une chaîne à 2 sauts), 0 erreur.
-- Pas encore de vraie création letsbonk capturée pour les tests (aucune en 3 min d'écoute).
+- **2026-12-03** — Vraie création letsbonk capturée (`tests/data/real_create_letsbonk.json`). **PumpPortal
+  est faux pour letsbonk** : `mint` = une monnaie de cotation, `traderPublicKey` = une adresse absente
+  de la transaction, achat initial et mcap absurdes. Correction : pour les pools autres que pump, on
+  relit toujours la transaction, le dev suivi doit l'avoir signée, on prend le vrai token et on
+  n'affiche pas les chiffres de PumpPortal. La surveillance directe du wallet (RPC) détecte bien la
+  création letsbonk (testé sur la vraie transaction).
 
 - **2026-12-03** — **Alertes instantanées** (`alert.instant: true`) : l'alerte part sans attendre les
   métadonnées (IPFS peut prendre plusieurs secondes), puis le message Telegram est complété
@@ -150,7 +155,7 @@
   de regroupement sont envoyées à l'arrêt du bot.
 
 ## État
-- 119 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
+- 122 tests automatiques OK, `ruff` propre, couverture 77 % (dont des données réelles Solana et EVM dans `tests/data/`).
 - Testé en direct : financements Solana et EVM, créations EVM, PumpPortal, créateur déclaré.
 - **Pas encore testé avec la clé Helius ni avec un vrai bot Telegram** : à faire sur le Mac
   du propriétaire.
